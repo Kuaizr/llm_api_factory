@@ -45,6 +45,15 @@ class AgentStream:
         default_factory=asyncio.Queue
     )
     _started: asyncio.Event = field(default_factory=asyncio.Event)
+    on_discard: Callable[[], None] | None = None
+
+    def discard(self) -> None:
+        """Detach a consumed or rejected stream so late Agent frames aren't queued."""
+        callback, self.on_discard = self.on_discard, None
+        if callback is not None:
+            callback()
+        while not self._queue.empty():
+            self._queue.get_nowait()
 
     async def wait_started(self) -> None:
         await self._started.wait()
@@ -129,7 +138,7 @@ class AgentManager:
             return False
         for pending in list(connection.pending.values()):
             if isinstance(pending, AgentStream):
-                await pending._queue.put(None)
+                pending._queue.put_nowait(AgentStreamError("Agent shut down before stream completion"))
                 continue
             if not pending.done():
                 pending.cancel()
@@ -179,6 +188,7 @@ class AgentManager:
                 request_id=request_id,
                 idle_timeout_seconds=self._stream_idle_timeout(),
                 on_idle_timeout=lambda: connection.pending.pop(request_id, None),
+                on_discard=lambda: connection.pending.pop(request_id, None),
             )
             connection.pending[request_id] = stream
             try:

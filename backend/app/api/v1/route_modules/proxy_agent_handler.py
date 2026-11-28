@@ -21,7 +21,9 @@ from app.api.v1.route_modules.proxy_failures import (
     semantic_failure_reason as detect_semantic_failure_reason,
     should_retry_same_candidate,
 )
-from app.api.v1.route_modules.proxy_protocol import can_translate_payload, client_protocol
+from app.api.v1.route_modules.proxy_protocol import (
+    can_translate_payload, client_protocol, gemini_stream_content_type_mismatch,
+)
 from app.api.v1.route_modules.proxy_responses import raw_proxy_response_with_dump
 from app.api.v1.route_proxy_helpers import (
     _apply_oauth_access_token,
@@ -253,6 +255,23 @@ async def handle_agent_candidate(
                 attempt_order=attempt_order,
             )
 
+        if is_stream and gemini_stream_content_type_mismatch(
+            request, candidate.adapter_target_protocol, agent_response.headers
+        ):
+            agent_response.discard()
+            await circuit_breaker.record_failure(candidate.api_key.id)
+            _record_attempt_log(
+                request_id=request_id, trace_id=trace_id, model_alias=model_alias,
+                candidate=candidate, requested_rule_group=requested_rule_group,
+                rule_group=effective_group, attempt_order=attempt_order, status_code=502,
+                outcome="fallback" if candidate != last_candidate else "returned",
+                failure_reason="unexpected_upstream_stream_content_type",
+                latency_ms=_elapsed_ms(attempt_start), agent_node=agent_name, upstream_url=url,
+            )
+            if candidate != last_candidate:
+                break
+            return CandidateProxyResult(Response(status_code=502, headers=debug_headers), attempt_order)
+
         if is_stream:
             if candidate_provider == "codex":
                 safe_create_task(
@@ -306,9 +325,7 @@ async def handle_agent_candidate(
                 circuit_breaker=circuit_breaker,
                 router_service=router_service,
                 record_attempt=_record_stream_attempt,
-                adapter_outcome=(
-                    lambda: candidate_context.adapter_stream_state.outcome
-                ) if candidate_context.adapter_stream_state else None,
+                adapter_state=candidate_context.adapter_stream_state,
             )
 
             return CandidateProxyResult(

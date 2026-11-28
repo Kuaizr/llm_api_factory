@@ -18,6 +18,6 @@
 
 ## Gemini Interactions 与余下方向
 
-在两个新协议各自与 Chat 通过真实 SDK 及至少一个明确上游验证后，再复用语义层接入 Messages 等其余配对。Interactions 先做明确无状态形状；后续才设计对话连续性：状态由 Factory Key 与隔离规则、上游模型/端点、TTL 和不可猜测的客户端句柄共同约束，禁止跨租户/上游重放。没有可验证等价语义时明确拒绝。
+在两个新协议各自与 Chat 通过真实 SDK 及至少一个明确上游验证后，再复用语义层接入 Messages 等其余配对。Interactions 先做明确无状态形状。以 Google Gen AI Python SDK 3.6.1 为验收基线：REST 创建只处理 `model`（不处理 agent），历史使用明确的 input/steps；流事件用 `event_type` 区分 `interaction.created`、`step.start`、`step.delta`、`step.stop`、`interaction.completed` 与 `error`，不能套用旧版 `outputs` 或 `content.*` 事件。验收须确认真实 SDK 不降级为未知事件。后续才设计对话连续性：状态由 Factory Key 与隔离规则、上游模型/端点、TTL 和不可猜测的客户端句柄共同约束，禁止跨租户/上游重放。没有可验证等价语义时明确拒绝。
 
 协议参考：[OpenAI Responses](https://developers.openai.com/api/reference/resources/responses/methods/create.md)、[Responses SSE](https://developers.openai.com/api/reference/resources/responses/streaming-events.md)、[Google GenerateContent](https://github.com/googleapis/googleapis/blob/master/google/ai/generativelanguage/v1beta/generative_service.proto)、[Magpie 中间表示](https://github.com/yetone/magpie/blob/c295cd4809ec27a44429383c5810875edbb19b6d/internal/gateway/ir.go)。

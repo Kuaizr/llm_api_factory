@@ -16,10 +16,12 @@ from conftest import TestMemoryRedis as MemoryRedisStub
 
 async def setup_proxy(monkeypatch, db, direction, transport, *, via_agent=False, enabled=True):
     client_protocol, target = direction.split("->")
-    provider = "anthropic" if target == "message" else "openai"
+    provider = {"message": "anthropic", "gemini": "gemini"}.get(target, "openai")
+    auth_header = {"openai": "Authorization", "anthropic": "x-api-key", "gemini": "x-goog-api-key"}
     endpoint = Endpoint(
-        name="test", base_url="https://upstream.example/v1", provider=provider,
-        auth_header_name="Authorization" if provider == "openai" else "x-api-key",
+        name="test", base_url="https://upstream.example/" + ("v1beta" if provider == "gemini" else "v1"),
+        provider=provider,
+        auth_header_name=auth_header[provider],
         auth_header_prefix="Bearer" if provider == "openai" else "",
         access_mode="via_agent" if via_agent else "direct", agent_node="test-edge" if via_agent else None,
     )
@@ -33,7 +35,8 @@ async def setup_proxy(monkeypatch, db, direction, transport, *, via_agent=False,
     rule = RoutingRule(group_name="bridge", model_pattern="^test-model$", target_key_ids_json=json.dumps({
         "target_key_ids": [key.id], "strategy": "sequential",
         "exposure_formats": {
-            "message": ["message", "claude_code"], "responses": ["response"], "chat": ["chat"],
+            "message": ["message", "claude_code"], "responses": ["response"],
+            "chat": ["chat"], "gemini": ["gemini"],
         }[client_protocol],
     }))
     db.add(rule)

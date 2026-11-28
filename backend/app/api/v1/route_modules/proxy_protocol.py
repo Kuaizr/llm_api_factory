@@ -1,14 +1,18 @@
 """HTTP glue for the opt-in cross-protocol path; native proxies do not use it."""
 
 import logging
+import re
 from contextlib import aclosing
-from dataclasses import dataclass
+from urllib.parse import urlsplit
+
+from anyio import CancelScope
 
 from fastapi import Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from app.api.v1.route_modules.proxy_failures import parse_json_object_bytes
-from app.services.protocol_adapters import messages_chat, responses_chat
+from app.api.v1.route_modules.proxy_stream_state import AdapterStreamState
+from app.services.protocol_adapters import gemini_chat, gemini_stream, messages_chat, responses_chat
 from app.services.protocol_adapters.messages_chat import UnsupportedProtocolFeature
 from app.services.protocol_adapters.responses_stream import translate_stream as translate_responses_stream
 from app.services.protocol_adapters.stream import translate_stream as translate_messages_stream
@@ -22,24 +26,40 @@ _CLIENT_PROTOCOLS = {
     "/anthropic/v1/messages": "message",
 }
 _RESPONSE_HEADERS = {"x-request-id", "x-trace-id", "retry-after"}
-
-
-@dataclass
-class AdapterStreamState:
-    outcome: bool | None = None
-
-    def record_terminal(self, success: bool) -> None:
-        self.outcome = success
+_GEMINI_MODEL = r"[A-Za-z0-9_-][A-Za-z0-9_.-]*"
+_GEMINI_GENERATION = re.compile(
+    rf"/gemini/(?:v1|v1beta)/models/{_GEMINI_MODEL}:(generateContent|streamGenerateContent)"
+)
 
 
 def client_protocol(request: Request) -> str | None:
     if request.method.upper() != "POST":
         return None
+    if _GEMINI_GENERATION.fullmatch(request.url.path):
+        return "gemini"
     return _CLIENT_PROTOCOLS.get(request.url.path.rstrip("/"))
 
 
-def upstream_path(protocol: str) -> str:
-    return _PATHS[protocol]
+def gemini_request_stream(request: Request) -> bool:
+    return request.url.path.endswith(":streamGenerateContent")
+
+
+def upstream_path(
+    protocol: str, *, model: str = "", base_url: str = "", stream: bool = False
+) -> str:
+    if protocol != "gemini":
+        return _PATHS[protocol]
+    model = model.removeprefix("models/")
+    if not re.fullmatch(_GEMINI_MODEL, model):
+        raise UnsupportedProtocolFeature("Gemini requires a mapped model name, not a resource path")
+    base = urlsplit(base_url)
+    if base.query or base.fragment:
+        raise UnsupportedProtocolFeature("Gemini base URL cannot contain a query or fragment")
+    version = base.path.rstrip('/').rsplit('/', 1)[-1]
+    if version not in {"v1", "v1beta"}:
+        version = "v1beta"
+    method = "streamGenerateContent" if stream else "generateContent"
+    return f"/{version}/models/{model}:{method}"
 
 
 def translated_error(
@@ -60,11 +80,27 @@ def translated_error(
     body = {"error": {"type": kind, "message": message}}
     if protocol == "message":
         body["type"] = "error"
+    elif protocol == "gemini":
+        google_status = {
+            400: "INVALID_ARGUMENT", 401: "UNAUTHENTICATED", 403: "PERMISSION_DENIED",
+            404: "NOT_FOUND", 429: "RESOURCE_EXHAUSTED", 502: "UNAVAILABLE", 503: "UNAVAILABLE",
+            504: "DEADLINE_EXCEEDED",
+        }.get(status, "UNKNOWN")
+        body = {"error": {"code": status, "status": google_status, "message": message}}
     return JSONResponse(body, status_code=status, headers=headers, background=background)
 
 
 def payload_adapter(source: str, target: str):
+    if "gemini" in (source, target):
+        return gemini_chat
     return responses_chat if "responses" in (source, target) else messages_chat
+
+
+def gemini_stream_content_type_mismatch(request: Request, target: str | None, headers) -> bool:
+    if not target or "gemini" not in (client_protocol(request), target):
+        return False
+    mime = next((value for key, value in headers.items() if key.lower() == "content-type"), "")
+    return mime.partition(";")[0].strip().lower() != "text/event-stream"
 
 
 def can_translate_payload(
@@ -95,21 +131,35 @@ def translate_proxy_response(
         # Both execution modes supply async generators which release their
         # upstream response in finally. Close them even when translation stops early.
         original = response.body_iterator
-        translate_stream = (
-            translate_responses_stream if "responses" in (source, target) else translate_messages_stream
-        )
+        if "gemini" in (source, target):
+            translate_stream = gemini_stream.translate_stream
+        else:
+            translate_stream = (
+                translate_responses_stream if "responses" in (source, target) else translate_messages_stream
+            )
 
         stream_options = {"request_echo": responses_request} if target == "responses" else {}
+        if source == "gemini" and stream_state is not None:
+            stream_options["on_native_usage"] = stream_state.record_native_usage
 
         async def stream():
-            async with aclosing(original):
-                async for chunk in translate_stream(
-                    original, source, target, model,
-                    on_terminal=stream_state.record_terminal if stream_state else None,
-                    include_chat_usage=include_chat_usage,
-                    **stream_options,
-                ):
-                    yield chunk
+            translated = translate_stream(
+                original, source, target, model,
+                on_terminal=stream_state.record_terminal if stream_state else None,
+                include_chat_usage=include_chat_usage,
+                **stream_options,
+            )
+            try:
+                async with aclosing(translated):
+                    async for chunk in translated:
+                        yield chunk
+            finally:
+                with CancelScope(shield=True):
+                    try:
+                        await original.aclose()
+                    finally:
+                        if stream_state is not None:
+                            await stream_state.finalize()
 
         return StreamingResponse(
             stream(), status_code=response.status_code, media_type="text/event-stream",

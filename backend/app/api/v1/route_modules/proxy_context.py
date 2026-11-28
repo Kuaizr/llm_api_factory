@@ -10,7 +10,7 @@ from app.api.v1.route_modules.proxy_payloads import (
     prepare_upstream_payload_and_body,
 )
 from app.api.v1.route_modules.proxy_protocol import (
-    AdapterStreamState, client_protocol, payload_adapter, upstream_path,
+    AdapterStreamState, client_protocol, gemini_request_stream, payload_adapter, upstream_path,
 )
 from app.api.v1.route_proxy_helpers import (
     _apply_oauth_access_token,
@@ -22,6 +22,7 @@ from app.api.v1.route_proxy_helpers import (
 from app.core.providers import normalize_provider_name
 from app.db.session import SessionLocal
 from app.services.codex_oauth import resolve_codex_credential
+from app.services.protocol_adapters.messages_chat import UnsupportedProtocolFeature
 from app.services.router import RouteCandidate
 
 
@@ -67,11 +68,22 @@ async def prepare_candidate_request_context(
         adapter_payload = {
             key: value for key, value in payload.items() if key not in {"rule_group", "rules"}
         }
-        if request_is_stream and isinstance(adapter_payload.get("stream", False), bool):
+        if adapter_source == "gemini":
+            request_is_stream = gemini_request_stream(request)
+            alt = request.query_params.getlist("alt")
+            if (request_is_stream and alt != ["sse"]) or (
+                not request_is_stream and alt not in ([], ["json"])
+            ):
+                raise UnsupportedProtocolFeature(
+                    "Gemini adapter requires alt=sse for streams and JSON for buffered requests"
+                )
+        elif request_is_stream and isinstance(adapter_payload.get("stream", False), bool):
             adapter_payload["stream"] = True
         upstream_payload = payload_adapter(adapter_source, adapter_target).convert_request(
             adapter_payload, adapter_source, adapter_target, candidate.real_model
         )
+        if adapter_source == "gemini" and request_is_stream:
+            upstream_payload.update(stream=True, stream_options={"include_usage": True})
         upstream_body = json.dumps(upstream_payload).encode("utf-8")
     else:
         upstream_payload, upstream_body = prepare_upstream_payload_and_body(
@@ -84,7 +96,11 @@ async def prepare_candidate_request_context(
             provider=candidate_provider,
             model_payload_keys=model_payload_keys,
         )
-    upstream_is_stream = is_stream_request(request, upstream_payload)
+    upstream_is_stream = request_is_stream if adapter_target else is_stream_request(request, upstream_payload)
+    adapter_path = upstream_path(
+        adapter_target, model=candidate.real_model, base_url=candidate.endpoint.base_url,
+        stream=upstream_is_stream,
+    ) if adapter_target else None
     codex_credential = None
     if candidate_provider == "codex":
         codex_credential = await resolve_codex_credential(
@@ -106,7 +122,7 @@ async def prepare_candidate_request_context(
         incoming_headers,
         candidate.endpoint,
         candidate.api_key.key,
-        request_path=upstream_path(adapter_target) if adapter_target else request.url.path,
+        request_path=adapter_path or request.url.path,
         payload=upstream_payload,
         codex_credential=codex_credential,
         is_stream=upstream_is_stream,
@@ -121,7 +137,7 @@ async def prepare_candidate_request_context(
         headers["X-Trace-Id"] = trace_id
 
     if adapter_target:
-        target_path = upstream_path(adapter_target)
+        target_path = adapter_path
     else:
         target_path = (
             target_path_rewriter(request.url.path, candidate)
@@ -136,6 +152,8 @@ async def prepare_candidate_request_context(
         path_override=target_path,
         forward_query=not adapter_target,
     )
+    if adapter_target == "gemini" and upstream_is_stream:
+        url += "?alt=sse"
     return CandidateRequestContext(
         upstream_body=upstream_body,
         headers=headers,

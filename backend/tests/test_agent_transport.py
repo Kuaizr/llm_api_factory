@@ -114,6 +114,33 @@ async def test_agent_manager_stream_request() -> None:
     assert b"".join(chunks) == b"hello"
 
 
+@pytest.mark.parametrize('terminate', ['discard', 'shutdown'])
+@pytest.mark.asyncio
+async def test_abandoned_agent_stream_does_not_report_clean_eof(terminate) -> None:
+    manager = AgentManager()
+    channel = FakeChannel()
+    connection = manager.register('edge', channel)
+    request = AgentRequest('POST', 'https://example.test/v1/chat/completions', {}, b'{}', True)
+    task = asyncio.create_task(manager.send_request('edge', request))
+    await asyncio.sleep(0)
+    request_id = channel.sent[0]['request_id']
+    await manager.handle_message('edge', {'type': 'proxy_response', 'request_id': request_id,
+                                          'status_code': 200, 'headers': {}})
+    stream = await task
+    frame = {'type': 'proxy_stream', 'request_id': request_id, 'data': 'dGVzdA=='}
+    await manager.handle_message('edge', frame)
+    if terminate == 'shutdown':
+        await manager.shutdown('edge')
+        with pytest.raises(AgentStreamError, match='before stream completion'):
+            _ = [chunk async for chunk in stream.iter_bytes()]
+    else:
+        stream.discard()
+        stream.discard()
+        await manager.handle_message('edge', frame)
+        assert stream._queue.empty()
+    assert request_id not in connection.pending
+
+
 @pytest.mark.asyncio
 async def test_agent_manager_stream_error_is_not_treated_as_eof() -> None:
     manager = AgentManager()

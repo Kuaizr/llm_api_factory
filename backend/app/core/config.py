@@ -41,7 +41,10 @@ class Settings(BaseSettings):
     agent_install_repo_url: str | None = None
     agent_install_repo_ref: str | None = None
     protocol_adapter_rules: dict[
-        int, Literal["chat->message", "message->chat", "chat->responses", "responses->chat"]
+        int, Literal[
+            "chat->message", "message->chat", "chat->responses", "responses->chat",
+            "chat->gemini", "gemini->chat",
+        ]
     ] = Field(default_factory=dict)
     cors_allow_origins: str = "http://localhost:5173"
     http_timeout_seconds: float = 60.0
