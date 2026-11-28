@@ -30,6 +30,19 @@ def message_request(**fields):
     return {"model": "alias", "messages": [{"role": "user", "content": "Hello"}], "max_tokens": 50, **fields}
 
 
+def test_message_client_metadata_is_not_forwarded():
+    payload = message_request(metadata={"user_id": "isolated-client"}, stream=True)
+    converted = convert_request(payload, "message", "chat", "upstream")
+    assert "metadata" not in converted and "user" not in converted
+    assert payload["metadata"] == {"user_id": "isolated-client"}
+
+
+@pytest.mark.parametrize("metadata", [{"other": "value"}, {"user_id": ["bad"]}])
+def test_unsupported_message_metadata_is_rejected(metadata):
+    with pytest.raises(UnsupportedProtocolFeature, match="metadata"):
+        convert_request(message_request(metadata=metadata), "message", "chat", "upstream")
+
+
 def chat_response(*, finish="stop", **message):
     return {
         "id": "opaque-chat-id", "object": "chat.completion", "model": "upstream",

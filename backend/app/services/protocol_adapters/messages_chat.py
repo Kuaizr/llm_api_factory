@@ -14,7 +14,7 @@ class UnsupportedProtocolFeature(ValueError):
 
 _COMMON = {"model", "messages", "tools", "tool_choice", "stream", "temperature", "top_p", "max_tokens"}
 _CHAT = _COMMON | {"max_completion_tokens", "stop", "n", "parallel_tool_calls", "stream_options"}
-_MESSAGE = _COMMON | {"system", "stop_sequences"}
+_MESSAGE = _COMMON | {"system", "stop_sequences", "metadata"}
 _DEFAULT_MAX_TOKENS = 4096
 _CHAT_FINISH = {"stop": "end_turn", "length": "max_tokens", "tool_calls": "tool_use"}
 _MESSAGE_FINISH = {"end_turn": "stop", "stop_sequence": "stop", "max_tokens": "length", "tool_use": "tool_calls"}
@@ -334,6 +334,11 @@ def convert_request(payload: dict, source: str, target: str, model: str) -> dict
         result.update(_chat_history(messages))
         stop_key, target_stop = "stop", "stop_sequences"
     else:
+        if payload.get("metadata") is not None:
+            metadata = _object(payload["metadata"], "metadata", "user_id")
+            if metadata.get("user_id") is not None:
+                _string(metadata["user_id"], "metadata.user_id")
+            # Client identifier has no generation semantics and must not cross providers.
         result["max_tokens"] = _number(limit, "max_tokens", 1)
         result.update(_message_choice(payload.get("tool_choice")))
         result["messages"] = _message_history(messages, payload.get("system"))

@@ -21,6 +21,6 @@
 - 按客户端协议还原对话或流式事件；保留工具调用 ID、结束原因和上游提供的基本用量。在上游仅在最后提供 input usage 的情况下，客户端只能在流尾拿到它。上游的原生正文仍用于用量观测。
 - 跨协议请求不会把下游查询参数、认证头或厂商专用头部转发给另一家上游。如果上游流中途终止或不符合已支持的事件，发送协议错误，不续写、不伪造成功终止。
 - 不承诺图片、私有推理签名、厂商专用工具、严格结构化输出或其它协议扩展。需要这些能力时走原生路径。不支持的转换请求返回 400；不是把字段静默丢弃后继续执行。Responses、Gemini、跨协议服务端续聊 ID、WebSocket、模型列表与 Embeddings 不属于这一阶段。
-- 开发与集成测试使用 mock upstream。不同供应商对兼容字段的接受程度不一；上线前用独立账号和规则组验证实际客户端与上游组合。
+- 开发与集成测试使用 mock upstream。另用真实 Claude Code 2.1.332 验证了 `Read` 工具往返：`ANTHROPIC_BASE_URL` 以 `/anthropic` 结尾，使用不请求推理强度的别名（测试为 `claude-3-5-haiku-20241022`），设置 `DISABLE_PROMPT_CACHING=1`，以 `--bare` 启动。试验中的上游是确定性 Chat 服务，不代表第三方模型已验证。`metadata.user_id` 属于客户端标识，不转发给 Chat；未知元数据、显式缓存控制和推理配置仍会被拒绝。
 
 设计参考：[Magpie 的请求和事件中间层（MIT）](https://github.com/yetone/magpie/blob/c295cd4809ec27a44429383c5810875edbb19b6d/internal/gateway/ir.go)。
