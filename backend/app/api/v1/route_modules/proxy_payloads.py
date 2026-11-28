@@ -62,6 +62,7 @@ def prepare_upstream_payload_and_body(
     *,
     rewrite_model: bool,
     is_stream: bool = False,
+    is_chat_completion: bool = False,
     provider: str = "openai",
     model_payload_keys: tuple[str, ...] = ("model",),
 ) -> tuple[dict[str, object], bytes]:
@@ -76,7 +77,9 @@ def prepare_upstream_payload_and_body(
         upstream_payload = dict(payload)
         upstream_payload[rewrite_key] = candidate.real_model
 
-    should_include_openai_stream_usage = is_stream and provider == "openai"
+    should_include_openai_stream_usage = (
+        is_stream and is_chat_completion and provider == "openai"
+    )
     if should_include_openai_stream_usage:
         if upstream_payload is payload:
             upstream_payload = dict(payload)

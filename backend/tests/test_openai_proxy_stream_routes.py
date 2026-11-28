@@ -207,7 +207,8 @@ async def test_responses_stream_without_completed_event_is_recorded_as_error(
     )
     stream_payload = b'data: {"type":"response.created","response":{"id":"resp_1"}}\n\n'
 
-    def handler(_request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert "stream_options" not in json.loads(request.content)
         return httpx.Response(
             200,
             headers={"content-type": "text/event-stream"},

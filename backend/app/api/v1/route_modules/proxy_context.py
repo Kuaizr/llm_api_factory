@@ -61,6 +61,7 @@ async def prepare_candidate_request_context(
         candidate,
         rewrite_model=rewrite_model,
         is_stream=request_is_stream,
+        is_chat_completion=request.url.path.rstrip("/").endswith("/chat/completions"),
         provider=candidate_provider,
         model_payload_keys=model_payload_keys,
     )
