@@ -1,5 +1,5 @@
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -8,6 +8,7 @@ from typing import Sequence
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.providers import normalize_provider_filters, normalize_provider_name
 from app.core.route_exposure import (
     DEFAULT_EXPOSURE_FORMAT,
@@ -33,6 +34,7 @@ class RouteCandidate:
     api_key: APIKey
     endpoint: Endpoint
     real_model: str
+    adapter_target_protocol: str | None = None
 
     @property
     def execution_mode(self) -> str:
@@ -56,8 +58,10 @@ class RuleTargetSelection:
     strategy: str
     matched_rule: bool
     exposure_supported: bool
+    rule_id: int | None = None
 
 
+EXPERIMENTAL_TARGET_PROVIDERS = {"chat": "openai", "message": "anthropic"}
 DEFAULT_RULE_STRATEGY = "weighted_round_robin"
 SEQUENTIAL_STATE_TTL_SECONDS = 86400
 WRR_STATE_MAX_POOLS = 1024
@@ -82,6 +86,7 @@ class ModelRouter:
         allow_unmapped_fallback: bool = False,
         allow_default_rule_fallback: bool = True,
         exposure_format: str = DEFAULT_EXPOSURE_FORMAT,
+        adapter_source_protocol: str | None = None,
     ) -> tuple[list[RouteCandidate], str]:
         selection = await self._select_rule_targets(
             session, model_alias, rule_group, exposure_format=exposure_format
@@ -109,6 +114,21 @@ class ModelRouter:
         strategy = selection.strategy
         if effective_group.lower() != "default" and not target_key_ids:
             return [], effective_group
+        adapter_target = None
+        if (
+            adapter_source_protocol
+            and selection.rule_id is not None
+            and effective_group == rule_group
+            and effective_group.lower() != "default"
+            and target_key_ids
+        ):
+            direction = get_settings().protocol_adapter_rules.get(selection.rule_id)
+            source, _, target = (direction or "").partition("->")
+            if source == adapter_source_protocol and target in EXPERIMENTAL_TARGET_PROVIDERS:
+                adapter_target = target
+                provider_filters = EXPERIMENTAL_TARGET_PROVIDERS[target]
+                provider_filter_fallback_to_any = False
+                allow_unmapped_fallback = False
         stmt = (
             select(APIKey, Endpoint, ModelMap)
             .join(Endpoint, APIKey.endpoint_id == Endpoint.id)
@@ -153,6 +173,11 @@ class ModelRouter:
                 fallback_to_any=provider_filter_fallback_to_any,
             )
 
+        if adapter_target:
+            candidates = [
+                replace(candidate, adapter_target_protocol=adapter_target)
+                for candidate in candidates
+            ]
         ordered = await self.order_candidates(
             candidates,
             strategy,
@@ -457,6 +482,7 @@ class ModelRouter:
                     strategy=strategy,
                     matched_rule=True,
                     exposure_supported=True,
+                    rule_id=getattr(rule, "id", None),
                 )
             if match_priority == 1 and fallback is None:
                 target_key_ids, strategy = self._parse_rule_config(
@@ -467,6 +493,7 @@ class ModelRouter:
                     strategy=strategy,
                     matched_rule=True,
                     exposure_supported=True,
+                    rule_id=getattr(rule, "id", None),
                 )
         return fallback or RuleTargetSelection(
             target_key_ids=[],

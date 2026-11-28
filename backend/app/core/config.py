@@ -1,6 +1,8 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -38,6 +40,9 @@ class Settings(BaseSettings):
     agent_install_script_url: str | None = None
     agent_install_repo_url: str | None = None
     agent_install_repo_ref: str | None = None
+    protocol_adapter_rules: dict[int, Literal["chat->message", "message->chat"]] = Field(
+        default_factory=dict
+    )
     cors_allow_origins: str = "http://localhost:5173"
     http_timeout_seconds: float = 60.0
     circuit_breaker_failures: int = 3

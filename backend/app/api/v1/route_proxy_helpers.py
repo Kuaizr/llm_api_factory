@@ -322,9 +322,12 @@ def _build_target_url(
     path_prefix: str | None = None,
     endpoint: object | None = None,
     path_override: str | None = None,
+    *,
+    forward_query: bool = True,
 ) -> str:
     base = base_url.rstrip("/")
     path = path_override if path_override is not None else request.url.path
+    upstream_query = _upstream_query_string(request, endpoint) if forward_query else ""
     provider = str(getattr(endpoint, "provider", "") or "").strip().lower()
     if provider == "codex":
         if str(path).rstrip("/").endswith("/v1/responses/compact"):
@@ -332,7 +335,6 @@ def _build_target_url(
         else:
             path = "/backend-api/codex/responses"
         url = f"{base}{path}"
-        upstream_query = _upstream_query_string(request, endpoint)
         return f"{url}?{upstream_query}" if upstream_query else url
     if path_prefix and path.startswith(path_prefix):
         path = path[len(path_prefix) :]
@@ -352,6 +354,8 @@ def _build_target_url(
         path = _strip_duplicate_version_segment(base, path)
 
     url = f"{base}{path}"
+    if not forward_query:
+        return url
 
     # 处理扩展字段：extra_query_params
     if _is_custom_provider(endpoint):
@@ -362,7 +366,7 @@ def _build_target_url(
                 if isinstance(extra_query_params, dict) and extra_query_params:
                     query_parts = list(
                         parse_qsl(
-                            _upstream_query_string(request, endpoint),
+                            upstream_query,
                             keep_blank_values=True,
                         )
                     )
@@ -373,7 +377,6 @@ def _build_target_url(
             except (json.JSONDecodeError, TypeError):
                 pass
 
-    upstream_query = _upstream_query_string(request, endpoint)
     if upstream_query and "?" not in url:
         url = f"{url}?{upstream_query}"
     return url
@@ -747,6 +750,7 @@ async def _stream_response(
     router_service=None,
     route_candidate: RouteCandidate | None = None,
     record_attempt: Callable[[str, str | None], None] | None = None,
+    adapter_outcome: Callable[[], bool | None] | None = None,
 ) -> AsyncGenerator[bytes, None]:
     buffer = ""
     usage_payload = None
@@ -767,7 +771,9 @@ async def _stream_response(
                     data_seen,
                     chunk_failed,
                     chunk_completed,
-                ) = _inspect_stream_chunk(buffer, usage_payload, chunk)
+                ) = _inspect_stream_chunk(
+                    buffer, usage_payload, chunk, merge_messages_usage=bool(adapter_outcome)
+                )
                 stream_failed = stream_failed or chunk_failed
                 response_completed = response_completed or chunk_completed
                 if data_seen and first_data_at is None:
@@ -775,10 +781,13 @@ async def _stream_response(
             yield chunk
         requires_completion = exposure_format in STREAM_EXPLICIT_COMPLETION_EXPOSURES
         stream_complete = not stream_failed and (
-            response_completed or not requires_completion
+            adapter_outcome() is True if adapter_outcome else
+            (response_completed or not requires_completion)
         )
         if stream_failed:
             failure_reason = "upstream_stream_failed"
+        elif not stream_complete and adapter_outcome:
+            failure_reason = "incomplete_translated_stream"
         elif not stream_complete:
             stream_failed = True
             failure_reason = "incomplete_stream"
@@ -790,8 +799,11 @@ async def _stream_response(
                 exposure_format,
             )
     except (asyncio.CancelledError, GeneratorExit):
-        stream_complete = False
-        failure_reason = "client_disconnect"
+        stream_complete = bool(adapter_outcome and adapter_outcome() is True and not stream_failed)
+        failure_reason = (
+            "translation_error" if adapter_outcome and adapter_outcome() is False
+            else "client_disconnect"
+        )
         raise
     except Exception as exc:
         stream_complete = False
@@ -894,7 +906,7 @@ def _calculate_tps(
 
 
 def _inspect_stream_chunk(
-    buffer: str, usage_payload: dict | None, chunk: bytes
+    buffer: str, usage_payload: dict | None, chunk: bytes, *, merge_messages_usage: bool = False
 ) -> tuple[str, dict | None, bool, bool, bool]:
     try:
         text = chunk.decode("utf-8")
@@ -919,6 +931,8 @@ def _inspect_stream_chunk(
             payload = json.loads(data)
         except json.JSONDecodeError:
             continue
+        if not isinstance(payload, dict):
+            continue
         payload_type = str(payload.get("type") or "").strip().lower()
         if payload_type == "response.completed":
             response_completed = True
@@ -926,6 +940,13 @@ def _inspect_stream_chunk(
             payload.get("error"), dict
         ):
             stream_failed = True
+        if merge_messages_usage and payload_type in {"message_start", "message_delta"}:
+            usage_source = payload.get("message") if payload_type == "message_start" else payload
+            usage = usage_source.get("usage") if isinstance(usage_source, dict) else None
+            if isinstance(usage, dict):
+                previous = (usage_payload or {}).get("usage", {})
+                usage_payload = {"usage": {**previous, **usage}}
+            continue
         metadata = payload.get("metadata")
         if "usage" in payload or "usageMetadata" in payload or "total_usage" in payload:
             usage_payload = payload

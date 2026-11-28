@@ -22,6 +22,11 @@ from app.api.v1.route_modules.proxy_payloads import (
     parse_request_payload,
     resolve_model_alias,
 )
+from app.api.v1.route_modules.proxy_protocol import (
+    client_protocol,
+    translate_proxy_response,
+    translated_error,
+)
 from app.api.v1.route_modules.proxy_trace import (
     include_debug_headers,
     resolve_session_id,
@@ -37,6 +42,7 @@ from app.core.route_exposure import (
 )
 from app.services.circuit_breaker import CircuitBreaker
 from app.services.notifications import get_notifier
+from app.services.protocol_adapters.messages_chat import UnsupportedProtocolFeature
 from app.services.router import ModelRouter, RouteCandidate
 
 
@@ -87,6 +93,7 @@ async def _proxy_openai_request(
     notifier = get_notifier()
     circuit_breaker = CircuitBreaker(redis, notifier=notifier)
     router_service = ModelRouter(circuit_breaker)
+    adapter_source = client_protocol(request)
 
     candidates, effective_group = await router_service.get_candidates(
         session,
@@ -97,6 +104,7 @@ async def _proxy_openai_request(
         allow_unmapped_fallback=True,
         allow_default_rule_fallback=allow_default_rule_fallback,
         exposure_format=requested_exposure_format,
+        adapter_source_protocol=adapter_source,
     )
 
     if not candidates:
@@ -136,6 +144,8 @@ async def _proxy_openai_request(
                 redis=redis,
                 client=client,
             )
+        except UnsupportedProtocolFeature as exc:
+            return translated_error(adapter_source or "chat", 400, str(exc))
         except Exception as exc:
             await circuit_breaker.record_failure(candidate.api_key.id)
             if candidate != candidates[-1]:
@@ -187,6 +197,19 @@ async def _proxy_openai_request(
 
         attempt_order = result.attempt_order
         if result.response is not None:
+            if candidate.adapter_target_protocol and adapter_source:
+                stream_options = payload.get("stream_options")
+                return translate_proxy_response(
+                    result.response,
+                    source=candidate.adapter_target_protocol,
+                    target=adapter_source,
+                    model=model_alias,
+                    stream_state=candidate_context.adapter_stream_state,
+                    debug_headers=candidate_context.debug_headers,
+                    include_chat_usage=(
+                        isinstance(stream_options, dict) and stream_options.get("include_usage") is True
+                    ),
+                )
             return result.response
 
     raise HTTPException(status_code=502, detail="All upstream requests failed")

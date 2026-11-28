@@ -21,6 +21,7 @@ from app.api.v1.route_modules.proxy_failures import (
     semantic_failure_reason as detect_semantic_failure_reason,
     should_retry_same_candidate,
 )
+from app.api.v1.route_modules.proxy_protocol import can_translate_payload, client_protocol
 from app.api.v1.route_modules.proxy_responses import raw_proxy_response_with_dump
 from app.api.v1.route_proxy_helpers import (
     _apply_oauth_access_token,
@@ -200,7 +201,9 @@ async def handle_agent_candidate(
                     status_code=502, detail="OAuth token refresh failed"
                 ) from exc
 
-        if status_code in CANDIDATE_FALLBACK_STATUSES:
+        if status_code in CANDIDATE_FALLBACK_STATUSES or (
+            candidate.adapter_target_protocol and not 200 <= status_code < 300
+        ):
             if status_code in CIRCUIT_BREAKER_STATUSES:
                 await circuit_breaker.record_failure(candidate.api_key.id)
             if is_stream:
@@ -303,6 +306,9 @@ async def handle_agent_candidate(
                 circuit_breaker=circuit_breaker,
                 router_service=router_service,
                 record_attempt=_record_stream_attempt,
+                adapter_outcome=(
+                    lambda: candidate_context.adapter_stream_state.outcome
+                ) if candidate_context.adapter_stream_state else None,
             )
 
             return CandidateProxyResult(
@@ -323,6 +329,12 @@ async def handle_agent_candidate(
             response_payload,
             candidate_provider,
         )
+        if not semantic_failure_reason and candidate.adapter_target_protocol:
+            target = client_protocol(request)
+            if target is not None and not can_translate_payload(
+                response_payload, candidate.adapter_target_protocol, target, model_alias
+            ):
+                semantic_failure_reason = "untranslatable_response"
         if semantic_failure_reason:
             await circuit_breaker.record_failure(candidate.api_key.id)
             _record_attempt_log(

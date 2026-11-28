@@ -36,6 +36,7 @@ async def agent_stream_generator(
     circuit_breaker=None,
     router_service=None,
     record_attempt: Callable[[str, str | None], None] | None = None,
+    adapter_outcome: Callable[[], bool | None] | None = None,
 ) -> AsyncGenerator[bytes, None]:
     buffer = ""
     usage_payload = None
@@ -56,7 +57,9 @@ async def agent_stream_generator(
                     data_seen,
                     chunk_failed,
                     chunk_completed,
-                ) = _inspect_stream_chunk(buffer, usage_payload, chunk)
+                ) = _inspect_stream_chunk(
+                    buffer, usage_payload, chunk, merge_messages_usage=bool(adapter_outcome)
+                )
                 stream_failed = stream_failed or chunk_failed
                 response_completed = response_completed or chunk_completed
                 if data_seen and first_data_at is None:
@@ -64,10 +67,13 @@ async def agent_stream_generator(
             yield chunk
         requires_completion = exposure_format in {"codex", "response"}
         stream_complete = not stream_failed and (
-            response_completed or not requires_completion
+            adapter_outcome() is True if adapter_outcome else
+            (response_completed or not requires_completion)
         )
         if stream_failed:
             failure_reason = "upstream_stream_failed"
+        elif not stream_complete and adapter_outcome:
+            failure_reason = "incomplete_translated_stream"
         elif not stream_complete:
             stream_failed = True
             failure_reason = "incomplete_stream"
@@ -79,8 +85,11 @@ async def agent_stream_generator(
                 agent_name,
             )
     except (asyncio.CancelledError, GeneratorExit):
-        stream_complete = False
-        failure_reason = "client_disconnect"
+        stream_complete = bool(adapter_outcome and adapter_outcome() is True and not stream_failed)
+        failure_reason = (
+            "translation_error" if adapter_outcome and adapter_outcome() is False
+            else "client_disconnect"
+        )
         raise
     except Exception as exc:
         stream_complete = False

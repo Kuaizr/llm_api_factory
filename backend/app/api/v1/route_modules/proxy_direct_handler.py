@@ -18,6 +18,7 @@ from app.api.v1.route_modules.proxy_failures import (
     semantic_failure_reason as detect_semantic_failure_reason,
     should_retry_same_candidate,
 )
+from app.api.v1.route_modules.proxy_protocol import can_translate_payload, client_protocol
 from app.api.v1.route_modules.proxy_responses import raw_proxy_response_with_dump
 from app.api.v1.route_proxy_helpers import (
     _apply_oauth_access_token,
@@ -192,7 +193,9 @@ async def handle_direct_candidate(
                     detail="Upstream connection error",
                 ) from exc
 
-        if response.status_code in CANDIDATE_FALLBACK_STATUSES:
+        if response.status_code in CANDIDATE_FALLBACK_STATUSES or (
+            candidate.adapter_target_protocol and not 200 <= response.status_code < 300
+        ):
             if response.status_code in CIRCUIT_BREAKER_STATUSES:
                 await circuit_breaker.record_failure(candidate.api_key.id)
             content = await response.aread()
@@ -298,6 +301,9 @@ async def handle_direct_candidate(
                 router_service=router_service,
                 route_candidate=candidate,
                 record_attempt=_record_stream_attempt,
+                adapter_outcome=(
+                    lambda: candidate_context.adapter_stream_state.outcome
+                ) if candidate_context.adapter_stream_state else None,
             )
             return CandidateProxyResult(
                 response=StreamingResponse(
@@ -318,6 +324,12 @@ async def handle_direct_candidate(
             response_payload,
             candidate_provider,
         )
+        if not semantic_failure_reason and candidate.adapter_target_protocol:
+            target = client_protocol(request)
+            if target is not None and not can_translate_payload(
+                response_payload, candidate.adapter_target_protocol, target, model_alias
+            ):
+                semantic_failure_reason = "untranslatable_response"
         if semantic_failure_reason:
             await circuit_breaker.record_failure(candidate.api_key.id)
             await response.aclose()
