@@ -1,86 +1,26 @@
 """Incremental translation between Chat Completions and Messages SSE streams."""
 
 import json
-import re
 import time
 from collections.abc import AsyncIterable, AsyncIterator, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 
-class _StreamError(ValueError):
-    """A protocol failure whose message is safe to send to the client."""
+from app.services.protocol_adapters.sse import (
+    StreamProtocolError as _StreamError,
+    encode_frame as _sse,
+    frames as _frames,
+)
 
 
-_LINE_END = re.compile(rb"[\r\n]")
 _CHAT_STOP = {"stop": "end_turn", "length": "max_tokens", "tool_calls": "tool_use"}
 _MESSAGE_STOP = {"end_turn": "stop", "stop_sequence": "stop", "max_tokens": "length", "tool_use": "tool_calls"}
 _DONE = b"data: [DONE]\n\n"
 # Limits apply only to cross-protocol translation, not native passthrough.
-_MAX_FRAME_BYTES = 1 << 20
 _MAX_BUFFERED_BYTES = 4 << 20
 _MAX_BUFFERED_PARTS = 65_536
 _MAX_TOOLS = 128
-
-
-async def _frames(iterator: AsyncIterator[bytes | str]) -> AsyncIterator[tuple[str, str]]:
-    """Decode complete SSE frames; defer UTF-8 decoding until a line is whole."""
-    line = bytearray()
-    first_line = True
-    after_cr = False
-    event = ""
-    data: list[str] = []
-    frame_bytes = 0
-    while True:
-        try:
-            chunk = await anext(iterator)
-        except StopAsyncIteration:
-            return  # SSE does not dispatch a frame without a blank line.
-        except Exception as exc:
-            raise _StreamError("Reading the upstream stream failed.") from exc
-        raw = chunk if isinstance(chunk, bytes) else chunk.encode("utf-8")
-        pos = 0
-        for match in _LINE_END.finditer(raw):
-            end = match.start()
-            is_cr = raw[end] == 13
-            if after_cr and end == pos and not is_cr:
-                after_cr = False
-                pos = end + 1
-                continue
-            line_bytes = len(line) + end - pos
-            if line_bytes:
-                frame_bytes += line_bytes + 1  # Normalize CRLF to one newline.
-                if frame_bytes > _MAX_FRAME_BYTES:
-                    raise _StreamError("Upstream SSE frame exceeds the translation size limit.")
-            line.extend(raw[pos:end])
-            pos = end + 1
-            after_cr = is_cr
-            text = line.decode("utf-8-sig" if first_line else "utf-8")
-            first_line = False
-            line.clear()
-            if not text:
-                if data:
-                    yield event, "\n".join(data)
-                event = ""
-                data.clear()
-                frame_bytes = 0
-            elif not text.startswith(":"):
-                key, _, value = text.partition(":")
-                value = value.removeprefix(" ")
-                if key == "event":
-                    event = value
-                elif key == "data":
-                    data.append(value)
-        if pos < len(raw):
-            if frame_bytes + len(line) + len(raw) - pos >= _MAX_FRAME_BYTES:
-                raise _StreamError("Upstream SSE frame exceeds the translation size limit.")
-            after_cr = False
-            line.extend(raw[pos:])
-
-
-def _sse(payload: dict[str, Any], event: str | None = None) -> bytes:
-    prefix = f"event: {event}\n" if event else ""
-    return f"{prefix}data: {json.dumps(payload, separators=(',', ':'))}\n\n".encode("utf-8")
 
 
 def _message(event: str, **fields: Any) -> bytes:

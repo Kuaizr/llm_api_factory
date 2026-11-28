@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from app.services.protocol_adapters import stream as adapter
+from app.services.protocol_adapters import sse, stream as adapter
 from app.services.protocol_adapters.stream import translate_stream
 
 
@@ -236,7 +236,7 @@ async def test_failed_translation_signals_terminal_error_without_draining() -> N
 ])
 @pytest.mark.asyncio
 async def test_overlong_sse_frame_is_rejected(monkeypatch: pytest.MonkeyPatch, frames: list[bytes]) -> None:
-    monkeypatch.setattr(adapter, "_MAX_FRAME_BYTES", 19)
+    monkeypatch.setattr(sse, "MAX_FRAME_BYTES", 19)
     output = await _translate(frames, "chat")
     assert len(output) == 1
     assert "frame exceeds" in _payload(output[0])["error"]["message"]
