@@ -12,7 +12,9 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from app.api.v1.route_modules.proxy_failures import parse_json_object_bytes
 from app.api.v1.route_modules.proxy_stream_state import AdapterStreamState
-from app.services.protocol_adapters import gemini_chat, gemini_stream, messages_chat, responses_chat
+from app.services.protocol_adapters import (
+    gemini_chat, gemini_stream, interactions_chat, interactions_stream, messages_chat, responses_chat,
+)
 from app.services.protocol_adapters.messages_chat import UnsupportedProtocolFeature
 from app.services.protocol_adapters.responses_stream import translate_stream as translate_responses_stream
 from app.services.protocol_adapters.stream import translate_stream as translate_messages_stream
@@ -24,6 +26,9 @@ _CLIENT_PROTOCOLS = {
     "/openai/v1/chat/completions": "chat",
     "/openai/v1/responses": "responses",
     "/anthropic/v1/messages": "message",
+    "/gemini/interactions": "interactions",
+    "/gemini/v1/interactions": "interactions",
+    "/gemini/v1beta/interactions": "interactions",
 }
 _RESPONSE_HEADERS = {"x-request-id", "x-trace-id", "retry-after"}
 _GEMINI_MODEL = r"[A-Za-z0-9_-][A-Za-z0-9_.-]*"
@@ -47,17 +52,19 @@ def gemini_request_stream(request: Request) -> bool:
 def upstream_path(
     protocol: str, *, model: str = "", base_url: str = "", stream: bool = False
 ) -> str:
-    if protocol != "gemini":
+    if protocol not in {"gemini", "interactions"}:
         return _PATHS[protocol]
-    model = model.removeprefix("models/")
-    if not re.fullmatch(_GEMINI_MODEL, model):
-        raise UnsupportedProtocolFeature("Gemini requires a mapped model name, not a resource path")
     base = urlsplit(base_url)
     if base.query or base.fragment:
         raise UnsupportedProtocolFeature("Gemini base URL cannot contain a query or fragment")
     version = base.path.rstrip('/').rsplit('/', 1)[-1]
     if version not in {"v1", "v1beta"}:
         version = "v1beta"
+    if protocol == "interactions":
+        return f"/{version}/interactions"
+    model = model.removeprefix("models/")
+    if not re.fullmatch(_GEMINI_MODEL, model):
+        raise UnsupportedProtocolFeature("Gemini requires a mapped model name, not a resource path")
     method = "streamGenerateContent" if stream else "generateContent"
     return f"/{version}/models/{model}:{method}"
 
@@ -80,7 +87,7 @@ def translated_error(
     body = {"error": {"type": kind, "message": message}}
     if protocol == "message":
         body["type"] = "error"
-    elif protocol == "gemini":
+    elif protocol in {"gemini", "interactions"}:
         google_status = {
             400: "INVALID_ARGUMENT", 401: "UNAUTHENTICATED", 403: "PERMISSION_DENIED",
             404: "NOT_FOUND", 429: "RESOURCE_EXHAUSTED", 502: "UNAVAILABLE", 503: "UNAVAILABLE",
@@ -91,13 +98,15 @@ def translated_error(
 
 
 def payload_adapter(source: str, target: str):
+    if "interactions" in (source, target):
+        return interactions_chat
     if "gemini" in (source, target):
         return gemini_chat
     return responses_chat if "responses" in (source, target) else messages_chat
 
 
-def gemini_stream_content_type_mismatch(request: Request, target: str | None, headers) -> bool:
-    if not target or "gemini" not in (client_protocol(request), target):
+def google_adapter_stream_content_type_mismatch(request: Request, target: str | None, headers) -> bool:
+    if not target or not {"gemini", "interactions"}.intersection((client_protocol(request), target)):
         return False
     mime = next((value for key, value in headers.items() if key.lower() == "content-type"), "")
     return mime.partition(";")[0].strip().lower() != "text/event-stream"
@@ -131,7 +140,9 @@ def translate_proxy_response(
         # Both execution modes supply async generators which release their
         # upstream response in finally. Close them even when translation stops early.
         original = response.body_iterator
-        if "gemini" in (source, target):
+        if "interactions" in (source, target):
+            translate_stream = interactions_stream.translate_stream
+        elif "gemini" in (source, target):
             translate_stream = gemini_stream.translate_stream
         else:
             translate_stream = (
@@ -139,7 +150,7 @@ def translate_proxy_response(
             )
 
         stream_options = {"request_echo": responses_request} if target == "responses" else {}
-        if source == "gemini" and stream_state is not None:
+        if source in {"gemini", "interactions"} and stream_state is not None:
             stream_options["on_native_usage"] = stream_state.record_native_usage
 
         async def stream():

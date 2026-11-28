@@ -63,6 +63,7 @@ class RuleTargetSelection:
 
 EXPERIMENTAL_TARGET_PROVIDERS = {
     "chat": "openai", "message": "anthropic", "responses": "openai", "gemini": "gemini",
+    "interactions": "gemini",
 }
 DEFAULT_RULE_STRATEGY = "weighted_round_robin"
 SEQUENTIAL_STATE_TTL_SECONDS = 86400

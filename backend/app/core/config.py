@@ -43,7 +43,7 @@ class Settings(BaseSettings):
     protocol_adapter_rules: dict[
         int, Literal[
             "chat->message", "message->chat", "chat->responses", "responses->chat",
-            "chat->gemini", "gemini->chat",
+            "chat->gemini", "gemini->chat", "chat->interactions", "interactions->chat",
         ]
     ] = Field(default_factory=dict)
     cors_allow_origins: str = "http://localhost:5173"

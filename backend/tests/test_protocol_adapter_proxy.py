@@ -16,7 +16,7 @@ from conftest import TestMemoryRedis as MemoryRedisStub
 
 async def setup_proxy(monkeypatch, db, direction, transport, *, via_agent=False, enabled=True):
     client_protocol, target = direction.split("->")
-    provider = {"message": "anthropic", "gemini": "gemini"}.get(target, "openai")
+    provider = {"message": "anthropic", "gemini": "gemini", "interactions": "gemini"}.get(target, "openai")
     auth_header = {"openai": "Authorization", "anthropic": "x-api-key", "gemini": "x-goog-api-key"}
     endpoint = Endpoint(
         name="test", base_url="https://upstream.example/" + ("v1beta" if provider == "gemini" else "v1"),
@@ -36,7 +36,7 @@ async def setup_proxy(monkeypatch, db, direction, transport, *, via_agent=False,
         "target_key_ids": [key.id], "strategy": "sequential",
         "exposure_formats": {
             "message": ["message", "claude_code"], "responses": ["response"],
-            "chat": ["chat"], "gemini": ["gemini"],
+            "chat": ["chat"], "gemini": ["gemini"], "interactions": ["gemini"],
         }[client_protocol],
     }))
     db.add(rule)

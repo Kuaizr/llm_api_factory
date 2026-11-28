@@ -77,6 +77,8 @@ async def prepare_candidate_request_context(
                 raise UnsupportedProtocolFeature(
                     "Gemini adapter requires alt=sse for streams and JSON for buffered requests"
                 )
+        elif adapter_source == "interactions":
+            request_is_stream = adapter_payload.get("stream") is True
         elif request_is_stream and isinstance(adapter_payload.get("stream", False), bool):
             adapter_payload["stream"] = True
         upstream_payload = payload_adapter(adapter_source, adapter_target).convert_request(

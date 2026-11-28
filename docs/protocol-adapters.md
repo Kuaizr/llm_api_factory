@@ -31,9 +31,16 @@
 
 ## 实验：Gemini GenerateContent ↔ Chat（无状态）
 
-- 在专用规则上设置 `"gemini->chat"`（入口暴露 `gemini`、目标 `openai`）或 `"chat->gemini"`（入口暴露 `chat`、目标 `gemini`）。Gemini 入口只包括 `/gemini/v1` 或 `/gemini/v1beta` 下的 `/models/{alias}:generateContent` 与 `/models/{alias}:streamGenerateContent?alt=sse`。其他方法，包括 Interactions、模型列表、countTokens、embeddings 与 Live，继续走原生。
+- 在专用规则上设置 `"gemini->chat"`（入口暴露 `gemini`、目标 `openai`）或 `"chat->gemini"`（入口暴露 `chat`、目标 `gemini`）。Gemini 入口只包括 `/gemini/v1` 或 `/gemini/v1beta` 下的 `/models/{alias}:generateContent` 与 `/models/{alias}:streamGenerateContent?alt=sse`。此规则不转换其它方法：Interactions 单独启用（见下文），模型列表、countTokens、embeddings 与 Live 走原生。
 - Gemini endpoint 使用自己的凭据（Developer API 可设 `x-goog-api-key`、空前缀）和非路径式模型映射。目标版本按 base URL 中的 `/v1` 或 `/v1beta` 选择，未指定则用 `/v1beta`。流式只加适配器自己的 `alt=sse`；客户端查询不透传。SDK 连接 Factory 时 `base_url` 应以 `/gemini` 结尾。
 - 支持常用文本与普通阻塞函数调用；并行结果按调用顺序合并。原生 ID 保留，无 ID 的调用在 Chat 输出中获得合成关联 ID，重放时根据完整请求历史还原。异步/分片 Gemini 工具参数、私有签名或思考块、厂商专用工具和无法等价的生成参数明确拒绝，须走原生路径。
 - 流式需收到有效结束原因和干净 EOF，才发送协议终止；晚到用量按原生值记录。Google Gen AI Python SDK 3.6.1 已在隔离环境验证两轮工具往返；反向测试覆盖绑定 Agent、流式故障和错误 MIME。均使用模拟上游，尚未验证真实 Gemini Developer API。
+
+## 实验：Gemini Interactions ↔ Chat（无状态）
+
+- 为独立规则设置 `"interactions->chat"`（`gemini` 暴露、`openai` 目标）或 `"chat->interactions"`（`chat` 暴露、`gemini` 目标）。只转换创建请求：`POST /gemini/interactions`、`POST /gemini/v1beta/interactions` 或支持该方法的 `/gemini/v1/interactions`。GET、取消、删除、Live 及其它子资源依旧由原生路由处理。不同方向按现有规则约束模型和凭据；Google 目标默认 `/v1beta/interactions`。
+- 两种方向均发送 `store:false`。这不会关闭 Factory 日志，也不代表上游的零保留承诺。客户端须在 `input` 中回传完整历史（`user_input`、`model_output`、`function_call`、`function_result`）；工具结果按 `call_id` 关联。`previous_interaction_id`、续传 token、后台任务、agent、宿主工具、媒体和私有思考内容不转译。无法明确映射的截断或终态返回错误。
+- SSE 使用 Google Gen AI SDK 3.6.1 的 `interaction.created`、`step.*` 和 `interaction.completed` 事件。普通 `requires_action` 只有在确实包含已完成的函数调用时才转译为 Chat `tool_calls`。其他状态不会冒充成功。用官方 Python SDK 验证了类型化工具回放，用模拟 Agent 测试了反向和断流；未连接真实 Gemini 服务。
+- 后续路由配对和续接许可验证见 [配对计划](<protocol-adapter-pairs.md>)。
 
 设计参考：[Magpie 的请求和事件中间层（MIT）](https://github.com/yetone/magpie/blob/c295cd4809ec27a44429383c5810875edbb19b6d/internal/gateway/ir.go)。
