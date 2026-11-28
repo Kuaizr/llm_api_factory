@@ -772,7 +772,7 @@ async def _stream_response(
                     chunk_failed,
                     chunk_completed,
                 ) = _inspect_stream_chunk(
-                    buffer, usage_payload, chunk, merge_messages_usage=bool(adapter_outcome)
+                    buffer, usage_payload, chunk, adapted=bool(adapter_outcome)
                 )
                 stream_failed = stream_failed or chunk_failed
                 response_completed = response_completed or chunk_completed
@@ -906,7 +906,7 @@ def _calculate_tps(
 
 
 def _inspect_stream_chunk(
-    buffer: str, usage_payload: dict | None, chunk: bytes, *, merge_messages_usage: bool = False
+    buffer: str, usage_payload: dict | None, chunk: bytes, *, adapted: bool = False
 ) -> tuple[str, dict | None, bool, bool, bool]:
     try:
         text = chunk.decode("utf-8")
@@ -940,7 +940,7 @@ def _inspect_stream_chunk(
             payload.get("error"), dict
         ):
             stream_failed = True
-        if merge_messages_usage and payload_type in {"message_start", "message_delta"}:
+        if adapted and payload_type in {"message_start", "message_delta"}:
             usage_source = payload.get("message") if payload_type == "message_start" else payload
             usage = usage_source.get("usage") if isinstance(usage_source, dict) else None
             if isinstance(usage, dict):
@@ -954,7 +954,7 @@ def _inspect_stream_chunk(
             "total_usage" in metadata or "usage" in metadata
         ):
             usage_payload = payload
-        elif payload_type == "response.completed":
+        elif payload_type == "response.completed" or (adapted and payload_type == "response.incomplete"):
             response_payload = payload.get("response")
             if isinstance(response_payload, dict) and "usage" in response_payload:
                 usage_payload = response_payload

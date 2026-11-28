@@ -58,7 +58,7 @@ async def agent_stream_generator(
                     chunk_failed,
                     chunk_completed,
                 ) = _inspect_stream_chunk(
-                    buffer, usage_payload, chunk, merge_messages_usage=bool(adapter_outcome)
+                    buffer, usage_payload, chunk, adapted=bool(adapter_outcome)
                 )
                 stream_failed = stream_failed or chunk_failed
                 response_completed = response_completed or chunk_completed

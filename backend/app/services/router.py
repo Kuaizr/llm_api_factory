@@ -61,7 +61,7 @@ class RuleTargetSelection:
     rule_id: int | None = None
 
 
-EXPERIMENTAL_TARGET_PROVIDERS = {"chat": "openai", "message": "anthropic"}
+EXPERIMENTAL_TARGET_PROVIDERS = {"chat": "openai", "message": "anthropic", "responses": "openai"}
 DEFAULT_RULE_STRATEGY = "weighted_round_robin"
 SEQUENTIAL_STATE_TTL_SECONDS = 86400
 WRR_STATE_MAX_POOLS = 1024

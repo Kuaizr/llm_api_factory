@@ -9,7 +9,9 @@ from app.api.v1.route_modules.proxy_payloads import (
     is_stream_request,
     prepare_upstream_payload_and_body,
 )
-from app.api.v1.route_modules.proxy_protocol import AdapterStreamState, client_protocol, upstream_path
+from app.api.v1.route_modules.proxy_protocol import (
+    AdapterStreamState, client_protocol, payload_adapter, upstream_path,
+)
 from app.api.v1.route_proxy_helpers import (
     _apply_oauth_access_token,
     _build_debug_headers,
@@ -20,7 +22,6 @@ from app.api.v1.route_proxy_helpers import (
 from app.core.providers import normalize_provider_name
 from app.db.session import SessionLocal
 from app.services.codex_oauth import resolve_codex_credential
-from app.services.protocol_adapters.messages_chat import convert_request
 from app.services.router import RouteCandidate
 
 
@@ -68,7 +69,7 @@ async def prepare_candidate_request_context(
         }
         if request_is_stream and isinstance(adapter_payload.get("stream", False), bool):
             adapter_payload["stream"] = True
-        upstream_payload = convert_request(
+        upstream_payload = payload_adapter(adapter_source, adapter_target).convert_request(
             adapter_payload, adapter_source, adapter_target, candidate.real_model
         )
         upstream_body = json.dumps(upstream_payload).encode("utf-8")

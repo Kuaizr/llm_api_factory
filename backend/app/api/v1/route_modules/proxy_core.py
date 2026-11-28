@@ -93,7 +93,9 @@ async def _proxy_openai_request(
     notifier = get_notifier()
     circuit_breaker = CircuitBreaker(redis, notifier=notifier)
     router_service = ModelRouter(circuit_breaker)
-    adapter_source = client_protocol(request)
+    adapter_source = (
+        None if requested_exposure_format == EXPOSURE_FORMAT_CODEX else client_protocol(request)
+    )
 
     candidates, effective_group = await router_service.get_candidates(
         session,
@@ -206,6 +208,7 @@ async def _proxy_openai_request(
                     model=model_alias,
                     stream_state=candidate_context.adapter_stream_state,
                     debug_headers=candidate_context.debug_headers,
+                    responses_request=payload if adapter_source == "responses" else None,
                     include_chat_usage=(
                         isinstance(stream_options, dict) and stream_options.get("include_usage") is True
                     ),

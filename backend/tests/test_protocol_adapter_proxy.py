@@ -16,11 +16,11 @@ from conftest import TestMemoryRedis as MemoryRedisStub
 
 async def setup_proxy(monkeypatch, db, direction, transport, *, via_agent=False, enabled=True):
     client_protocol, target = direction.split("->")
-    provider = "openai" if target == "chat" else "anthropic"
+    provider = "anthropic" if target == "message" else "openai"
     endpoint = Endpoint(
         name="test", base_url="https://upstream.example/v1", provider=provider,
-        auth_header_name="Authorization" if target == "chat" else "x-api-key",
-        auth_header_prefix="Bearer" if target == "chat" else "",
+        auth_header_name="Authorization" if provider == "openai" else "x-api-key",
+        auth_header_prefix="Bearer" if provider == "openai" else "",
         access_mode="via_agent" if via_agent else "direct", agent_node="test-edge" if via_agent else None,
     )
     db.add(endpoint)
@@ -32,7 +32,9 @@ async def setup_proxy(monkeypatch, db, direction, transport, *, via_agent=False,
     await db.flush()
     rule = RoutingRule(group_name="bridge", model_pattern="^test-model$", target_key_ids_json=json.dumps({
         "target_key_ids": [key.id], "strategy": "sequential",
-        "exposure_formats": [client_protocol, "claude_code"] if client_protocol == "message" else ["chat"],
+        "exposure_formats": {
+            "message": ["message", "claude_code"], "responses": ["response"], "chat": ["chat"],
+        }[client_protocol],
     }))
     db.add(rule)
     if via_agent:
@@ -286,3 +288,132 @@ async def test_chat_messages_stream_over_agent(db_session, monkeypatch, include_
     assert len(records.attempts) == 1 and records.attempts[0].outcome == "success"
     assert records.metrics[0].agent_node == "test-edge"
     assert records.metrics[0].total_tokens == 6
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('direction', ['chat->responses', 'responses->chat'])
+async def test_responses_buffered_bridge_in_both_directions(db_session, monkeypatch, direction):
+    from test_responses_chat_protocol import chat_payload, response_payload
+
+    source, target = direction.split('->')
+    paths = {'chat': '/v1/chat/completions', 'responses': '/v1/responses'}
+    payloads = {'chat': {'messages': [{'role': 'user', 'content': 'hello'}]}, 'responses': {'input': 'hello'}}
+    calls = []
+
+    def upstream(request):
+        calls.append(request)
+        assert request.url.path == paths[target]
+        assert not request.url.query
+        assert request.headers['Authorization'] == 'Bearer upstream-test-key'
+        assert json.loads(request.content) == {**payloads[target], 'model': 'real-model', 'store': False} or (
+            target == 'responses' and json.loads(request.content) == {
+                'input': [{'type': 'message', 'role': 'user', 'content': 'hello'}],
+                'model': 'real-model', 'store': False,
+            }
+        )
+        return httpx.Response(200, json=chat_payload() if target == 'chat' else response_payload())
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(upstream)) as upstream_client:
+        app, _, records = await setup_proxy(monkeypatch, db_session, direction, upstream_client)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://factory') as client:
+            result = await client.post('/openai' + paths[source] + '?diagnostic=drop', json={
+                **payloads[source], 'model': 'test-model', 'rule_group': 'bridge',
+            }, headers={'Authorization': 'Bearer fk-authorized'})
+        await asyncio.sleep(0)
+    assert result.status_code == 200, result.text
+    assert len(calls) == 1 and records.attempts[0].outcome == 'success'
+    assert result.json()['model'] == 'test-model'
+    assert result.json()['object'] == ('response' if source == 'responses' else 'chat.completion')
+
+
+@pytest.mark.asyncio
+async def test_openai_sdk_replays_responses_stream_tool_items(db_session, monkeypatch):
+    openai = pytest.importorskip('openai')
+    requests = []
+
+    def upstream(request):
+        assert request.url.path == '/v1/chat/completions'
+        payload = json.loads(request.content)
+        assert payload['stream_options'] == {'include_usage': True}
+        requests.append(payload)
+        if len(requests) == 2:
+            assert payload['messages'][-1] == {
+                'role': 'tool', 'tool_call_id': 'call-weather', 'content': 'sunny',
+            }
+        return httpx.Response(200, content=chat_stream(call=len(requests) == 1),
+                              headers={'content-type': 'text/event-stream'})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(upstream)) as upstream_client:
+        app, _, _ = await setup_proxy(monkeypatch, db_session, 'responses->chat', upstream_client)
+        async with openai.AsyncOpenAI(
+            api_key='fk-authorized', base_url='http://factory/openai/v1', max_retries=0,
+            http_client=httpx.AsyncClient(transport=httpx.ASGITransport(app=app)),
+        ) as client:
+            options = dict(model='test-model', extra_headers={'X-Rule-Group': 'bridge'})
+            tools = [{'type': 'function', 'name': 'weather', 'strict': False,
+                      'parameters': {'type': 'object', 'properties': {'city': {'type': 'string'}}}}]
+            initial = [{'role': 'user', 'content': 'Weather please'}]
+            async with client.responses.stream(input=initial, tools=tools, **options) as first:
+                output = await first.get_final_response()
+            assert output.status == 'completed'
+            assert output.tools[0].name == 'weather'
+            call = output.output[0]
+            assert call.type == 'function_call' and call.call_id == 'call-weather' and call.id != call.call_id
+            assert json.loads(call.arguments) == {'city': 'Shanghai'}
+            assert output.usage.total_tokens == 8
+            # SDK streaming parser adds a local parsed_arguments=None field.
+            follow_up = [*initial, call.to_dict(exclude_none=True),
+                         {'type': 'function_call_output', 'call_id': call.call_id, 'output': 'sunny'}]
+            async with client.responses.stream(input=follow_up, tools=tools, **options) as second:
+                finished = await second.get_final_response()
+            assert finished.output_text == 'Weather is sunny.'
+    assert len(requests) == 2
+
+
+@pytest.mark.asyncio
+async def test_responses_stream_target_over_agent(db_session, monkeypatch):
+    from app.services.protocol_adapters.responses_stream import translate_stream
+
+    async def mock_chat_frames():
+        yield chat_stream(call=False)
+
+    class Manager:
+        def get(self, name):
+            return self if name == 'test-edge' else None
+
+        async def send_request(self, name, request):
+            assert name == 'test-edge' and request.stream
+            assert request.url == 'https://upstream.example/v1/responses'
+            body = json.loads(request.body)
+            assert body['model'] == 'real-model' and body['store'] is False
+            assert body['stream'] is True and 'stream_options' not in body
+            stream = AgentStream('responses-test', status_code=200,
+                                 headers={'content-type': 'text/event-stream'})
+            async for chunk in translate_stream(mock_chat_frames(), 'chat', 'responses', 'real-model'):
+                stream._queue.put_nowait(chunk)
+            stream._queue.put_nowait(None)
+            stream._started.set()
+            return stream
+
+    def deny_http(_):
+        pytest.fail('The bound Agent must not be bypassed')
+
+    manager = Manager()
+    monkeypatch.setattr(router_module, 'get_agent_manager', lambda: manager)
+    monkeypatch.setattr(routes, 'get_agent_manager', lambda: manager)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(deny_http)) as upstream_client:
+        app, _, records = await setup_proxy(monkeypatch, db_session, 'chat->responses', upstream_client,
+                                            via_agent=True)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://factory') as client:
+            response = await client.post('/openai/v1/chat/completions', json={
+                'model': 'test-model', 'rule_group': 'bridge', 'stream': True,
+                'stream_options': {'include_usage': True},
+                'messages': [{'role': 'user', 'content': 'hello'}],
+            }, headers={'Authorization': 'Bearer fk-authorized'})
+        await asyncio.sleep(0)
+    assert response.status_code == 200
+    assert response.text.endswith('data: [DONE]\n\n')
+    assert 'Weather is sunny.' in response.text
+    assert '"total_tokens":8' in response.text
+    assert len(records.attempts) == 1 and records.attempts[0].outcome == 'success'
+    assert records.metrics[0].total_tokens == 8

@@ -21,6 +21,12 @@
 - 按客户端协议还原对话或流式事件；保留工具调用 ID、结束原因和上游提供的基本用量。在上游仅在最后提供 input usage 的情况下，客户端只能在流尾拿到它。上游的原生正文仍用于用量观测。
 - 跨协议请求不会把下游查询参数、认证头或厂商专用头部转发给另一家上游。如果上游流中途终止或不符合已支持的事件，发送协议错误，不续写、不伪造成功终止。
 - 不承诺图片、私有推理签名、厂商专用工具、严格结构化输出或其它协议扩展。需要这些能力时走原生路径。不支持的转换请求返回 400；不是把字段静默丢弃后继续执行。Responses、Gemini、跨协议服务端续聊 ID、WebSocket、模型列表与 Embeddings 不属于这一阶段。
-- 开发与集成测试使用 mock upstream。另用真实 Claude Code 2.1.332 验证了 `Read` 工具往返：`ANTHROPIC_BASE_URL` 以 `/anthropic` 结尾，使用不请求推理强度的别名（测试为 `claude-3-5-haiku-20241022`），设置 `DISABLE_PROMPT_CACHING=1`，以 `--bare` 启动。试验中的上游是确定性 Chat 服务，不代表第三方模型已验证。`metadata.user_id` 属于客户端标识，不转发给 Chat；未知元数据、显式缓存控制和推理配置仍会被拒绝。
+- 开发与集成测试使用 mock upstream。另用真实 Claude Code 2.1.332 验证了 `Read` 工具往返：`ANTHROPIC_BASE_URL` 以 `/anthropic` 结尾，使用不请求推理强度的别名（测试为 `claude-3-5-haiku-20241022`），设置 `DISABLE_PROMPT_CACHING=1`，以 `--bare` 启动。先以确定性 Chat 服务确认协议，再在 loopback 通过 Ollama 0.17.6 的真实 `qwen2.5:3b` 完成同一轮 Read（确实读到指定文件并把工具结果送回真实模型）。这只验证该模型及配置；`qwen3:4b` 测试超时，没有通过。`metadata.user_id` 属于客户端标识，不转发给 Chat；未知元数据、显式缓存控制和推理配置仍会被拒绝。
+
+## 实验：Responses ↔ Chat（无状态）
+
+- 同样只为非默认、显式规则开启：`"responses->chat"` 使用 `response` 暴露，`"chat->responses"` 使用 `chat` 暴露。两者都只匹配普通 `openai` Provider，使用 `/openai/v1/responses` 或 `/openai/v1/chat/completions`。Codex、OAuth、`/responses/compact`、检索／取消与原生请求不经过此适配。
+- 支持文本、普通函数工具、JSON、SSE 及能映射的 token 截断。后续轮次须传完整历史与 `function_call_output`；关联依据是 `call_id`，不是响应 ID 或 `fc_` 输出项 ID。不支持 reasoning 项、`previous_response_id`、conversation、后台任务、宿主工具或媒体。为转译后的 OpenAI 请求设置 `store:false`，并不代表日志关闭或上游零保留。
+- OpenAI Python SDK 3.60.0 实测可读取转换的 Responses 流并完成第二轮回放（模拟模型上游），回传 SDK 对象时须用 `to_dict(exclude_none=True)` 去掉空的 SDK 辅助字段。反方向已用模拟 Agent 验证，真实 OpenAI Responses 上游尚未验证。
 
 设计参考：[Magpie 的请求和事件中间层（MIT）](https://github.com/yetone/magpie/blob/c295cd4809ec27a44429383c5810875edbb19b6d/internal/gateway/ir.go)。
