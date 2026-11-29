@@ -6,7 +6,7 @@ from typing import Any
 from .gemini_turn_stream import GeminiReader
 from .interactions_stream import _event
 from .interactions_turn_stream import InteractionsReader, InteractionsWriter
-from .messages_responses_stream import _fail, _json, _object
+from .stream_codec import _fail, _json, _object
 from .responses_gemini_stream import _OrderedGeminiWriter
 from .sse import StreamProtocolError, encode_frame, frames
 from .stream_events import End

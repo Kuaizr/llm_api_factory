@@ -19,7 +19,7 @@ from app.services.protocol_adapters import (
     gemini_chat, gemini_interactions, gemini_interactions_stream, gemini_stream,
     interactions_chat, interactions_stream, messages_chat,
     messages_gemini, messages_gemini_stream, messages_interactions, messages_interactions_stream,
-    messages_responses, messages_responses_stream,
+    messages_responses, messages_responses_stream, messages_turn_stream,
     responses_chat, responses_gemini, responses_gemini_stream,
     responses_interactions, responses_interactions_stream,
     responses_reasoning_bridge, responses_reasoning_stream,
@@ -175,7 +175,7 @@ def can_translate_payload(
 
 
 async def _stream_reasoning_to_messages(original, model, replay, stream_state):
-    emit = messages_responses_stream._message_event
+    emit = messages_turn_stream.message_event
     try:
         native = await responses_reasoning_stream.collect_response(original)
         carrier, prefix = replay

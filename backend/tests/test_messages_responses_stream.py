@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from app.services.protocol_adapters import messages_responses_stream as adapter
+from app.services.protocol_adapters import stream_codec as adapter
 from app.services.protocol_adapters.messages_responses_stream import translate_stream
 
 _MSG_USAGE = {"input_tokens": 3, "output_tokens": 8, "cache_read_input_tokens": 4, "cache_creation_input_tokens": 5}

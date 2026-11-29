@@ -6,7 +6,8 @@ from typing import Any
 
 from .gemini_chat import SYNTHETIC_CALL_ID_PREFIX
 from .gemini_turn_stream import GeminiReader, GeminiWriter
-from .messages_responses_stream import _ResponsesReader, _ResponsesWriter, _fail, _json, _object
+from .stream_codec import _fail, _json, _object
+from .responses_turn_stream import ResponsesReader, ResponsesWriter
 from .sse import StreamProtocolError, encode_frame, frames
 from .stream_events import Begin, CloseBlock, End, Fragment, OpenBlock, StreamEvent
 from .turn import UnsupportedProtocolFeature
@@ -95,8 +96,8 @@ async def translate_stream(
     if (source, target) not in (("responses", "gemini"), ("gemini", "responses")):
         raise ValueError("Expected distinct 'responses' and 'gemini' protocols.")
     gemini_source = source == "gemini"
-    reader = GeminiReader() if gemini_source else _ResponsesReader()
-    writer = _ResponsesWriter(model, request_echo) if gemini_source else _OrderedGeminiWriter(model)
+    reader = GeminiReader() if gemini_source else ResponsesReader()
+    writer = ResponsesWriter(model, request_echo) if gemini_source else _OrderedGeminiWriter(model)
     incoming = frames(aiter(chunks), require_clean_eof=True)
     terminal: End | None = None
     emitted = 0
@@ -127,7 +128,7 @@ async def translate_stream(
         reason = str(exc) if isinstance(exc, (StreamProtocolError, UnsupportedProtocolFeature)) else "Invalid encoding or JSON in the upstream stream."
         if on_terminal is not None:
             on_terminal(False)
-        if isinstance(writer, _ResponsesWriter):
+        if isinstance(writer, ResponsesWriter):
             writer.native.sequence = emitted
             yield writer.native.emit("error", code="stream_translation_error", message=reason, param=None)
         else:

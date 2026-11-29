@@ -8,7 +8,7 @@ from typing import Any
 from . import interactions_turn as _codec
 from .interactions_chat import created_to_chat, created_to_interactions, response_steps
 from .interactions_stream import _EVENT_FIELDS, _LIFECYCLE_FIELDS, _USAGE_COUNTERS, _event, _fields, _text_content
-from .messages_responses_stream import _Budget, _array, _count, _dump_arguments, _fail, _json, _object, _text
+from .stream_codec import _Budget, _array, _count, _dump_arguments, _fail, _json, _object, _text
 from .stream_events import Begin, CloseBlock, End, Fragment, OpenBlock, StreamEvent, ToolHeader
 
 _JSON = dict[str, Any]

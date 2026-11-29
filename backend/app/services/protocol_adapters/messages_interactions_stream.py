@@ -5,7 +5,8 @@ from typing import Any
 
 from .interactions_stream import _event
 from .interactions_turn_stream import InteractionsReader, InteractionsWriter
-from .messages_responses_stream import _fail, _json, _message_event, _MessagesReader, _MessagesWriter, _object
+from .stream_codec import _fail, _json, _object
+from .messages_turn_stream import message_event, MessagesReader, MessagesWriter
 from .sse import StreamProtocolError, frames
 from .stream_events import End
 from .turn import UnsupportedProtocolFeature
@@ -27,8 +28,8 @@ async def translate_stream(
     if (source, target) not in (("message", "interactions"), ("interactions", "message")):
         raise ValueError("Expected distinct 'message' and 'interactions' protocols.")
     from_interactions = source == "interactions"
-    reader = InteractionsReader() if from_interactions else _MessagesReader()
-    writer = _MessagesWriter(model) if from_interactions else InteractionsWriter(model)
+    reader = InteractionsReader() if from_interactions else MessagesReader()
+    writer = MessagesWriter(model) if from_interactions else InteractionsWriter(model)
     incoming = frames(aiter(chunks), require_clean_eof=True)
     terminal: End | None = None
     saw_done = False
@@ -59,7 +60,7 @@ async def translate_stream(
         if on_terminal is not None:
             on_terminal(False)
         if from_interactions:
-            yield _message_event("error", error={"type": "api_error", "message": reason})
+            yield message_event("error", error={"type": "api_error", "message": reason})
         else:
             yield _event("error", error={"code": "urn:llm-factory:stream-translation-error", "message": reason})
         return

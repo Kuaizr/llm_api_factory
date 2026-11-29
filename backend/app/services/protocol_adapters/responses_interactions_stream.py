@@ -6,7 +6,8 @@ from typing import Any
 
 from .interactions_stream import _event
 from .interactions_turn_stream import InteractionsReader, InteractionsWriter
-from .messages_responses_stream import _ResponsesReader, _ResponsesWriter, _fail, _json, _object
+from .stream_codec import _fail, _json, _object
+from .responses_turn_stream import ResponsesReader, ResponsesWriter
 from .sse import StreamProtocolError, frames
 from .stream_events import Begin, CloseBlock, End, Fragment, OpenBlock, StreamEvent
 from .turn import Finish, UnsupportedProtocolFeature
@@ -25,7 +26,7 @@ class _OrderedResponsesWriter:
     """Release the first live step immediately and defer only successors."""
 
     def __init__(self, model: str, request_echo: _JSON | None) -> None:
-        self.native = _ResponsesWriter(model, request_echo)
+        self.native = ResponsesWriter(model, request_echo)
         self.pending: dict[int, _PendingStep] = {}
         self.next_key = 0
         self.active = False
@@ -82,7 +83,7 @@ async def translate_stream(
     if (source, target) not in (("responses", "interactions"), ("interactions", "responses")):
         raise ValueError("Expected distinct 'responses' and 'interactions' protocols.")
     from_interactions = source == "interactions"
-    reader = InteractionsReader() if from_interactions else _ResponsesReader()
+    reader = InteractionsReader() if from_interactions else ResponsesReader()
     writer = _OrderedResponsesWriter(model, request_echo) if from_interactions else InteractionsWriter(model)
     incoming = frames(aiter(chunks), require_clean_eof=True)
     terminal: End | None = None

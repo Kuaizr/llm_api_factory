@@ -7,9 +7,7 @@ from uuid import uuid4
 
 from . import gemini_turn as _codec
 from .gemini_chat import SYNTHETIC_CALL_ID_PREFIX, synthetic_call_id
-from .messages_responses_stream import (
-    _Budget, _array, _count, _dump_arguments, _fail, _json, _object, _only, _text,
-)
+from .stream_codec import _Budget, _array, _count, _dump_arguments, _fail, _json, _object, _only, _text
 from .sse import encode_frame
 from .stream_events import Begin, CloseBlock, End, Fragment, OpenBlock, StreamEvent, ToolHeader
 from .turn import Finish

@@ -4,7 +4,8 @@ from collections.abc import AsyncIterable, AsyncIterator, Callable
 from typing import Any
 
 from .gemini_turn_stream import GeminiReader, GeminiWriter
-from .messages_responses_stream import _fail, _json, _message_event, _MessagesReader, _MessagesWriter, _object
+from .stream_codec import _fail, _json, _object
+from .messages_turn_stream import message_event, MessagesReader, MessagesWriter
 from .sse import StreamProtocolError, encode_frame, frames
 from .stream_events import End
 from .turn import UnsupportedProtocolFeature
@@ -31,8 +32,8 @@ async def translate_stream(
     if (source, target) not in (("gemini", "message"), ("message", "gemini")):
         raise ValueError("Expected distinct 'message' and 'gemini' protocols.")
     gemini_source = source == "gemini"
-    reader = GeminiReader() if gemini_source else _MessagesReader()
-    writer = _MessagesWriter(model) if gemini_source else GeminiWriter(model)
+    reader = GeminiReader() if gemini_source else MessagesReader()
+    writer = MessagesWriter(model) if gemini_source else GeminiWriter(model)
     incoming = frames(aiter(chunks), require_clean_eof=True)
     terminal: End | None = None
     try:
@@ -60,7 +61,7 @@ async def translate_stream(
         if on_terminal is not None:
             on_terminal(False)
         if gemini_source:
-            yield _message_event("error", error={"type": "api_error", "message": reason})
+            yield message_event("error", error={"type": "api_error", "message": reason})
         else:
             yield encode_frame({"error": {"code": 502, "message": reason, "status": "UNAVAILABLE"}})
         return
