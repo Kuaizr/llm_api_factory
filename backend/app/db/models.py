@@ -1,5 +1,6 @@
 from datetime import date, datetime
 import json
+from uuid import uuid4
 
 from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -137,8 +138,10 @@ class APIKey(Base):
 
 class RoutingRule(Base):
     __tablename__ = "routing_rules"
+    __table_args__ = (Index("ix_routing_rules_rule_identity", "rule_identity", unique=True),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    rule_identity: Mapped[str] = mapped_column(String(36), default=lambda: str(uuid4()), nullable=False)
     model_pattern: Mapped[str] = mapped_column(String(128), index=True)
     group_name: Mapped[str] = mapped_column(String(64), default="default", index=True)
     priority: Mapped[int] = mapped_column(Integer, default=10)

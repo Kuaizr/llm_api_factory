@@ -54,6 +54,13 @@ def _migration_statements(
     return (*migration.statements, *dialect_specific)
 
 
+# SQLite has no UUID function; set RFC 4122 version/variant bits explicitly.
+_SQLITE_UUID4 = """
+lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2)
+      || '-' || substr('89ab', (random() & 3) + 1, 1) || substr(hex(randomblob(2)), 2)
+      || '-' || hex(randomblob(6)))
+""".strip()
+
 SCHEMA_MIGRATIONS: tuple[SchemaMigration, ...] = (
     SchemaMigration(
         migration_id="20260705_legacy_schema_updates",
@@ -94,8 +101,12 @@ SCHEMA_MIGRATIONS: tuple[SchemaMigration, ...] = (
             "ALTER TABLE model_maps ADD COLUMN probe_managed BOOLEAN DEFAULT 0",
             "ALTER TABLE routing_rules ADD COLUMN dump_enabled BOOLEAN DEFAULT 0",
             "ALTER TABLE routing_rules ADD COLUMN dump_path VARCHAR(1024)",
-            """
+            # The bootstrap runs against both pre-migration databases and a
+            # newly created ORM table where rule_identity is already NOT NULL.
+            "ALTER TABLE routing_rules ADD COLUMN rule_identity VARCHAR(36)",
+            f"""
             INSERT INTO routing_rules (
+                rule_identity,
                 model_pattern,
                 group_name,
                 priority,
@@ -104,12 +115,13 @@ SCHEMA_MIGRATIONS: tuple[SchemaMigration, ...] = (
                 target_key_ids_json
             )
             SELECT
+                {_SQLITE_UUID4},
                 '.*',
                 'default',
                 0,
                 1,
                 0,
-                '{"target_key_ids": [], "strategy": "weighted_round_robin"}'
+                '{{"target_key_ids": [], "strategy": "weighted_round_robin"}}'
             WHERE NOT EXISTS (
                 SELECT 1 FROM routing_rules WHERE group_name = 'default'
             )
@@ -241,6 +253,52 @@ SCHEMA_MIGRATIONS: tuple[SchemaMigration, ...] = (
         ),
         pg_only=(
             "ALTER TABLE request_logs ADD COLUMN is_cache_hit BOOLEAN DEFAULT FALSE",
+        ),
+    ),
+    SchemaMigration(
+        migration_id="20261129_routing_rule_identity",
+        statements=("ALTER TABLE routing_rules ADD COLUMN rule_identity VARCHAR(36)",),
+        sqlite_only=(
+            f"UPDATE routing_rules SET rule_identity = {_SQLITE_UUID4} WHERE rule_identity IS NULL",
+            "CREATE UNIQUE INDEX IF NOT EXISTS ix_routing_rules_rule_identity ON routing_rules(rule_identity)",
+            # SQLite cannot ALTER a backfilled column to NOT NULL.
+            """
+            CREATE TRIGGER IF NOT EXISTS routing_rules_identity_required
+            BEFORE INSERT ON routing_rules
+            FOR EACH ROW WHEN NEW.rule_identity IS NULL
+            BEGIN
+                SELECT RAISE(ABORT, 'routing rule identity is required');
+            END
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS routing_rules_identity_immutable
+            BEFORE UPDATE OF rule_identity ON routing_rules
+            FOR EACH ROW WHEN NEW.rule_identity IS NOT OLD.rule_identity
+            BEGIN
+                SELECT RAISE(ABORT, 'routing rule identity is immutable');
+            END
+            """,
+        ),
+        pg_only=(
+            "UPDATE routing_rules SET rule_identity = gen_random_uuid()::text WHERE rule_identity IS NULL",
+            "ALTER TABLE routing_rules ALTER COLUMN rule_identity SET NOT NULL",
+            "CREATE UNIQUE INDEX IF NOT EXISTS ix_routing_rules_rule_identity ON routing_rules(rule_identity)",
+            """
+            CREATE OR REPLACE FUNCTION prevent_routing_rule_identity_change() RETURNS trigger
+            LANGUAGE plpgsql AS $$
+            BEGIN
+                IF NEW.rule_identity IS DISTINCT FROM OLD.rule_identity THEN
+                    RAISE EXCEPTION 'routing rule identity is immutable' USING ERRCODE = 'check_violation';
+                END IF;
+                RETURN NEW;
+            END;
+            $$
+            """,
+            """
+            CREATE TRIGGER routing_rules_identity_immutable
+            BEFORE UPDATE OF rule_identity ON routing_rules
+            FOR EACH ROW EXECUTE FUNCTION prevent_routing_rule_identity_change()
+            """,
         ),
     ),
 )

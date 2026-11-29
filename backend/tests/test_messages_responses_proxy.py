@@ -6,11 +6,10 @@ import pytest
 
 from app.api.v1 import routes
 from app.api.v1.route_modules.proxy_protocol import client_protocol
-from app.core.config import Settings
 from starlette.requests import Request
 from app.services import router as router_module
 from app.services.agent_transport import AgentStream, AgentStreamError
-from test_protocol_adapter_proxy import anthropic_events, setup_proxy
+from test_protocol_adapter_proxy import assert_protocol_rule_config, anthropic_events, setup_proxy
 
 
 AUTH = {'Authorization': 'Bearer fk-authorized', 'X-Rule-Group': 'bridge'}
@@ -19,8 +18,7 @@ RESPONSES = '/openai/v1/responses'
 
 
 def test_pair_opt_in_and_generation_only(monkeypatch):
-    monkeypatch.setenv('LLM_PROTOCOL_ADAPTER_RULES', '{"41":"message->responses","42":"responses->message"}')
-    assert Settings().protocol_adapter_rules == {41: 'message->responses', 42: 'responses->message'}
+    assert_protocol_rule_config(monkeypatch, {41: 'message->responses', 42: 'responses->message'})
     for method, path in [('POST', RESPONSES + '/compact'), ('POST', MESSAGES + '/count_tokens'),
                          ('GET', RESPONSES), ('GET', RESPONSES + '/resp_existing'),
                          ('POST', RESPONSES + '/resp_existing/cancel')]:

@@ -7,12 +7,11 @@ from starlette.requests import Request
 
 from app.api.v1 import routes
 from app.api.v1.route_modules.proxy_protocol import client_protocol
-from app.core.config import Settings
 from app.services import router as router_module
 from app.services.agent_transport import AgentStream, AgentStreamError
 from test_gemini_adapter_proxy import native_candidate
 from test_messages_responses_proxy import native_message_stream
-from test_protocol_adapter_proxy import anthropic_events, setup_proxy, sse
+from test_protocol_adapter_proxy import assert_protocol_rule_config, anthropic_events, setup_proxy, sse
 
 MESSAGES = '/anthropic/v1/messages'
 GEMINI = '/gemini/v1beta/models/test-model'
@@ -22,8 +21,7 @@ G_USER = {'role': 'user', 'parts': [{'text': 'weather'}]}
 
 
 def test_only_generation_methods_are_eligible(monkeypatch):
-    monkeypatch.setenv('LLM_PROTOCOL_ADAPTER_RULES', '{"41":"message->gemini","42":"gemini->message"}')
-    assert Settings().protocol_adapter_rules == {41: 'message->gemini', 42: 'gemini->message'}
+    assert_protocol_rule_config(monkeypatch, {41: 'message->gemini', 42: 'gemini->message'})
     for method, path in [('POST', GEMINI + ':countTokens'), ('POST', GEMINI + ':embedContent'),
                          ('GET', GEMINI + ':generateContent'), ('POST', MESSAGES + '/count_tokens')]:
         request = Request({'type': 'http', 'method': method, 'path': path, 'headers': []})

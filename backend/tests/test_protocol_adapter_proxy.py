@@ -1,12 +1,14 @@
 import asyncio
 import json
 from types import SimpleNamespace
+from uuid import uuid4
 
 import httpx
 import pytest
 from fastapi import FastAPI
 
 from app.api.v1 import routes
+from app.core.config import Settings
 from app.db.models import Agent, APIKey, Endpoint, FactoryAccessKey, ModelMap, RoutingRule
 from app.db.session import get_session
 from app.services import router as router_module
@@ -48,9 +50,10 @@ async def setup_proxy(monkeypatch, db, direction, transport, *, via_agent=False,
 
     redis = MemoryRedisStub()
     records = SimpleNamespace(metrics=[], attempts=[])
-    monkeypatch.setattr(router_module, "get_settings", lambda: SimpleNamespace(
-        protocol_adapter_rules={rule.id: direction} if enabled else {}
-    ))
+    settings = Settings(_env_file=None, protocol_adapter_rules={rule.id: {
+        "direction": direction, "rule_identity": rule.rule_identity,
+    }} if enabled else {})
+    monkeypatch.setattr(router_module, "get_settings", lambda: settings)
 
     async def override_session():
         yield db
@@ -76,6 +79,13 @@ async def setup_proxy(monkeypatch, db, direction, transport, *, via_agent=False,
     app.include_router(routes.router)
     app.dependency_overrides[get_session] = override_session
     return app, redis, records
+
+
+def assert_protocol_rule_config(monkeypatch, directions):
+    rules = {key: {"direction": value, "rule_identity": str(uuid4())} for key, value in directions.items()}
+    monkeypatch.setenv("LLM_PROTOCOL_ADAPTER_RULES", json.dumps(rules))
+    configured = Settings(_env_file=None).protocol_adapter_rules
+    assert {key: value.model_dump(mode="json") for key, value in configured.items()} == rules
 
 
 def sse(payload):

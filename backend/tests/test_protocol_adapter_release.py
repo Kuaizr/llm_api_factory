@@ -1,10 +1,13 @@
 """Release checks for default-off/native and explicit opt-in boundaries."""
 
 import json
+from uuid import uuid4
 
 import httpx
 import pytest
 
+from app.core.config import Settings
+from app.services import router as router_module
 from test_messages_gemini_proxy import G_USER
 from test_messages_interactions_proxy import RESOURCE
 from test_protocol_adapter_proxy import setup_proxy
@@ -65,3 +68,23 @@ async def test_adapter_excludes_oauth_endpoint_without_dispatch(db_session, monk
                 'Authorization': 'Bearer fk-authorized', 'X-Rule-Group': 'bridge',
             }, json={'model': 'test-model', 'input': 'question'})
     assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_same_provider_stale_binding_does_not_fall_back_to_native(db_session, monkeypatch):
+    def deny(_):
+        pytest.fail('a stale identity must not dispatch to either Gemini API')
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(deny)) as up:
+        app, _, _ = await setup_proxy(monkeypatch, db_session, 'gemini->interactions', up)
+        rule_id, = router_module.get_settings().protocol_adapter_rules
+        stale = str(uuid4())
+        settings = Settings(_env_file=None, protocol_adapter_rules={rule_id: {
+            'direction': 'gemini->interactions', 'rule_identity': stale,
+        }})
+        monkeypatch.setattr(router_module, 'get_settings', lambda: settings)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://factory') as client:
+            response = await client.post('/gemini/v1beta/models/test-model:generateContent', headers={
+                'x-goog-api-key': 'fk-authorized', 'X-Rule-Group': 'bridge',
+            }, json={'contents': [G_USER]})
+    assert response.status_code == 404 and stale not in response.text

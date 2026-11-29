@@ -196,6 +196,7 @@ class RoutingRuleUpdate(BaseModel):
 
 class RoutingRuleOut(BaseModel):
     id: int
+    rule_identity: str = Field(json_schema_extra={"readOnly": True})
     model_pattern: str
     group_name: str
     exposure_formats: list[str] = Field(default_factory=list)

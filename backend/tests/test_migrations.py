@@ -78,6 +78,7 @@ def test_historical_sqlite_migrations_do_not_run_on_postgresql() -> None:
         for migration in migrations.SCHEMA_MIGRATIONS
     }
 
+    identity_sql = "\n".join(pg_statements.pop("20261129_routing_rule_identity"))
     assert pg_statements == {
         "20260705_legacy_schema_updates": (),
         "20260705_audit_logs": (),
@@ -93,6 +94,11 @@ def test_historical_sqlite_migrations_do_not_run_on_postgresql() -> None:
             "ALTER TABLE request_logs ADD COLUMN is_cache_hit BOOLEAN DEFAULT FALSE",
         ),
     }
+    assert "gen_random_uuid()::text" in identity_sql
+    assert "ALTER COLUMN rule_identity SET NOT NULL" in identity_sql
+    assert "CREATE UNIQUE INDEX" in identity_sql
+    assert "CREATE TRIGGER routing_rules_identity_immutable" in identity_sql
+    assert "randomblob" not in identity_sql
 
 
 @pytest.mark.asyncio

@@ -16,6 +16,7 @@ from urllib.parse import urlparse, urlunparse
 import httpx
 
 from app.core.config import get_settings
+from app.core.http_cookies import StatelessCookieJar
 from app.services.agent_worker import handle_proxy_request
 
 logger = logging.getLogger(__name__)
@@ -131,7 +132,7 @@ class AgentClient:
 
     async def _refresh_capabilities(self) -> None:
         try:
-            async with httpx.AsyncClient() as client:
+            async with httpx.AsyncClient(cookies=StatelessCookieJar()) as client:
                 capabilities = await probe_agent_capabilities(client)
         except httpx.HTTPError:
             return
@@ -178,7 +179,8 @@ class AgentClient:
                     status_task: asyncio.Task | None = None
                     try:
                         async with httpx.AsyncClient(
-                            timeout=get_settings().http_timeout_seconds
+                            timeout=get_settings().http_timeout_seconds,
+                            cookies=StatelessCookieJar(),
                         ) as client:
                             if heartbeat_url:
                                 status_task = asyncio.create_task(

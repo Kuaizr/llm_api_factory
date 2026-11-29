@@ -6,19 +6,20 @@ OpenAI Chat Completions、OpenAI Responses、Anthropic Messages、Gemini Generat
 
 - [HTTP 矩阵测试](<../backend/tests/test_protocol_adapter_matrix.py>) 对每个方向分别验证 JSON 与 SSE，使用独立原生上游响应，检查路径、鉴权头隔离、SSE 终态和 JSON 用量。专项测试另覆盖 SDK 工具回放、Agent、原生资源与规则隔离。模拟通过不是供应商服务兼容认证。
 - 实验分支不部署到生产，也不要求任何更改来保留原有直通功能。若未来做商业上游验证，先在独立实例选一个方向、一个模型、一条专用规则和短期上游凭据；先测普通文本，再测 SSE、普通函数回放、取消／断流和不受支持字段。若厂商返回差异，保持该方向关闭，不通过关闭校验兼容。
+- Direct 与新版 Agent 都不会缓存上游 `Set-Cookie` 并把它附带到后续请求；已有原生请求是否能显式发送 `Cookie` 仍由原有请求头策略决定。使用绑定 Agent 的端点时，仅更新 Factory 不会更新远端 Agent；在独立验证环境中两端都要使用包含该隔离的版本。
 - 多轮工具使用完整明文历史。跨协议服务端续聊仍明确拒绝；[续接设计约束](<protocol-adapter-pairs.md#跨请求续接独立于无状态适配>)不是本次上线承诺。生产原生续聊功能不经适配器。
 
 ## 在独立测试实例启用
 
 1. 为每个方向建立一个非 `default` 试验规则组，创建只绑定该组的 Factory Key。为目标模型配置精确别名和模型映射，规则显式选中对应的上游 Key。
 2. 以 Anthropic Messages 为入口时，规则暴露格式选 `message`（及需要时的 `claude_code`），目标端点的 Provider 为 `openai`，且其 URL 支持 `/v1/chat/completions`。反方向暴露 `chat`，目标端点的 Provider 为 `anthropic`，且其 URL 支持 `/v1/messages`。使用静态上游 Key 与端点的鉴权字段；配置了 OAuth 的端点不是适配候选。绑定远程 Agent 的端点仍从该 Agent 出口访问。
-3. 在测试服务的环境中启用指定规则 ID。下例假设实际创建的规则 ID 是 42、43：
+3. 读取管理 API 返回的实际规则 `id` 与只读 `rule_identity`，按这两项绑定转换方向。以下 ID 和身份仅作示例：
 
    ```bash
-   export LLM_PROTOCOL_ADAPTER_RULES='{"42":"message->chat","43":"chat->message"}'
+   export LLM_PROTOCOL_ADAPTER_RULES='{"42":{"direction":"message->chat","rule_identity":"370ad551-0400-4e0a-a445-b709c9ab7930"},"43":{"direction":"chat->message","rule_identity":"4983acff-3234-4d43-9ef0-2af497327949"}}'
    ```
 
-   设置在服务启动时读取。删除或重建规则时同步清理其配置 ID；生产环境不要复制试验规则 ID。清空设置并重启测试实例即可关闭。控制台不维护该实验开关，原有的路由测试和路由解释接口不模拟生成请求的转换。
+   设置在服务启动时读取。实验分支旧的 `{"42":"message->chat"}` 格式不再接受；升级前应清空，或在数据库迁移后用实际新身份重配。规则身份迁移支持 SQLite 与 PostgreSQL 13+（使用内置 `gen_random_uuid()`）。编辑同一条规则不改变身份；删除重建即使复用了数字 ID，也不会继承原开关。若旧配置命中复用 ID 且来源协议相同，请求会失败，不会改走原生上游。清空设置并重启测试实例即可关闭，无须回滚数据库迁移。试验实例升级前应保留数据库备份；旧版本不写入新身份字段，不宜直接让旧版本程序使用已迁移数据库。控制台不维护该实验开关，原有的路由测试和路由解释接口不模拟生成请求的转换。
 4. 客户端仍使用 `/anthropic/v1/messages` 或 `/openai/v1/chat/completions`，下游只持有 Factory Key。规则组权限不变；实验要求匹配的规则有明确目标 Key 和模型映射。规则被启用时只尝试指定上游协议的候选，不降级到其它协议或无映射的模型。
 
 ## 支持范围

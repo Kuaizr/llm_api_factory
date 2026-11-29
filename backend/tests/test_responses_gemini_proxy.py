@@ -7,13 +7,12 @@ from starlette.requests import Request
 
 from app.api.v1 import routes
 from app.api.v1.route_modules.proxy_protocol import client_protocol
-from app.core.config import Settings
 from app.services import router as router_module
 from app.services.agent_transport import AgentStream, AgentStreamError
 from test_gemini_adapter_proxy import native_candidate
 from test_messages_gemini_proxy import gemini_text_stream, gemini_tool_stream, G_USER
 from test_messages_responses_proxy import native_response_frames
-from test_protocol_adapter_proxy import setup_proxy, sse
+from test_protocol_adapter_proxy import assert_protocol_rule_config, setup_proxy, sse
 
 RESPONSES = '/openai/v1/responses'
 GEMINI = '/gemini/v1beta/models/test-model'
@@ -21,8 +20,7 @@ AUTH = {'Authorization': 'Bearer fk-authorized', 'X-Rule-Group': 'bridge'}
 
 
 def test_generation_only_and_opt_in_settings(monkeypatch):
-    monkeypatch.setenv('LLM_PROTOCOL_ADAPTER_RULES', '{"41":"responses->gemini","42":"gemini->responses"}')
-    assert Settings().protocol_adapter_rules == {41: 'responses->gemini', 42: 'gemini->responses'}
+    assert_protocol_rule_config(monkeypatch, {41: 'responses->gemini', 42: 'gemini->responses'})
     for method, path in [('POST', RESPONSES + '/compact'), ('POST', GEMINI + ':countTokens'),
                          ('GET', RESPONSES + '/existing-id'), ('POST', '/gemini/v1beta/interactions')]:
         protocol = client_protocol(Request({'type': 'http', 'method': method, 'path': path, 'headers': []}))

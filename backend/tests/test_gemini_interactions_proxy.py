@@ -13,7 +13,7 @@ from app.services.agent_transport import AgentStream, AgentStreamError
 from test_gemini_adapter_proxy import native_candidate
 from test_messages_gemini_proxy import G_USER, gemini_text_stream, gemini_tool_stream
 from test_messages_interactions_proxy import I_USER, RESOURCE, native_interaction_frames
-from test_protocol_adapter_proxy import setup_proxy, sse
+from test_protocol_adapter_proxy import assert_protocol_rule_config, setup_proxy, sse
 
 INTERACTIONS = '/gemini/v1beta/interactions'
 GEMINI = '/gemini/v1beta/models/test-model'
@@ -27,8 +27,7 @@ def test_all_twenty_cross_protocol_directions_are_opt_in(monkeypatch):
     rules = dict(enumerate(choices, 1))
     monkeypatch.delenv('LLM_PROTOCOL_ADAPTER_RULES', raising=False)
     assert Settings(_env_file=None).protocol_adapter_rules == {}
-    monkeypatch.setenv('LLM_PROTOCOL_ADAPTER_RULES', json.dumps(rules))
-    assert Settings(_env_file=None).protocol_adapter_rules == rules
+    assert_protocol_rule_config(monkeypatch, rules)
 
 
 def sdk_options(transport, types):

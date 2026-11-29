@@ -7,11 +7,10 @@ from starlette.requests import Request
 
 from app.api.v1 import routes
 from app.api.v1.route_modules.proxy_protocol import client_protocol
-from app.core.config import Settings
 from app.services import router as router_module
 from app.services.agent_transport import AgentStream, AgentStreamError
 from test_messages_responses_proxy import native_message_stream
-from test_protocol_adapter_proxy import anthropic_events, setup_proxy
+from test_protocol_adapter_proxy import assert_protocol_rule_config, anthropic_events, setup_proxy
 
 MESSAGES = '/anthropic/v1/messages'
 INTERACTIONS = '/gemini/v1beta/interactions'
@@ -23,8 +22,7 @@ RESOURCE = {'id': 'interaction-native', 'model': 'real-model', 'created': '2026-
 
 
 def test_explicit_rule_and_creation_methods_only(monkeypatch):
-    monkeypatch.setenv('LLM_PROTOCOL_ADAPTER_RULES', '{"41":"message->interactions","42":"interactions->message"}')
-    assert Settings().protocol_adapter_rules == {41: 'message->interactions', 42: 'interactions->message'}
+    assert_protocol_rule_config(monkeypatch, {41: 'message->interactions', 42: 'interactions->message'})
     for method, path in [('GET', INTERACTIONS + '/stored'), ('DELETE', INTERACTIONS + '/stored'),
                          ('POST', INTERACTIONS + '/stored/cancel'), ('POST', MESSAGES + '/count_tokens')]:
         assert client_protocol(Request({'type': 'http', 'method': method, 'path': path, 'headers': []})) is None

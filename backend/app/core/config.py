@@ -2,8 +2,21 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class ProtocolAdapterRuleBinding(BaseModel):
+    direction: Literal[
+        "chat->message", "message->chat", "chat->responses", "responses->chat",
+        "chat->gemini", "gemini->chat", "chat->interactions", "interactions->chat",
+        "message->responses", "responses->message", "message->gemini", "gemini->message",
+        "responses->gemini", "gemini->responses", "message->interactions", "interactions->message",
+        "responses->interactions", "interactions->responses", "gemini->interactions", "interactions->gemini",
+    ]
+    rule_identity: str = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
 
 class Settings(BaseSettings):
@@ -40,17 +53,7 @@ class Settings(BaseSettings):
     agent_install_script_url: str | None = None
     agent_install_repo_url: str | None = None
     agent_install_repo_ref: str | None = None
-    protocol_adapter_rules: dict[
-        int, Literal[
-            "chat->message", "message->chat", "chat->responses", "responses->chat",
-            "chat->gemini", "gemini->chat", "chat->interactions", "interactions->chat",
-            "message->responses", "responses->message", "message->gemini", "gemini->message",
-            "responses->gemini", "gemini->responses",
-            "message->interactions", "interactions->message",
-            "responses->interactions", "interactions->responses",
-            "gemini->interactions", "interactions->gemini",
-        ]
-    ] = Field(default_factory=dict)
+    protocol_adapter_rules: dict[PositiveInt, ProtocolAdapterRuleBinding] = Field(default_factory=dict)
     cors_allow_origins: str = "http://localhost:5173"
     http_timeout_seconds: float = 60.0
     circuit_breaker_failures: int = 3

@@ -59,6 +59,7 @@ class RuleTargetSelection:
     matched_rule: bool
     exposure_supported: bool
     rule_id: int | None = None
+    rule_identity: str | None = None
 
 
 EXPERIMENTAL_TARGET_PROVIDERS = {
@@ -125,13 +126,18 @@ class ModelRouter:
             and effective_group.lower() != "default"
             and target_key_ids
         ):
-            direction = get_settings().protocol_adapter_rules.get(selection.rule_id)
-            source, _, target = (direction or "").partition("->")
-            if source == adapter_source_protocol and target in EXPERIMENTAL_TARGET_PROVIDERS:
-                adapter_target = target
-                provider_filters = EXPERIMENTAL_TARGET_PROVIDERS[target]
-                provider_filter_fallback_to_any = False
-                allow_unmapped_fallback = False
+            binding = get_settings().protocol_adapter_rules.get(selection.rule_id)
+            if binding:
+                source, _, target = binding.direction.partition("->")
+                if source == adapter_source_protocol:
+                    if binding.rule_identity != selection.rule_identity:
+                        # The integer key was reused (or the binding is stale).
+                        # Never dispatch natively under a matching-source opt-in.
+                        return [], effective_group
+                    adapter_target = target
+                    provider_filters = EXPERIMENTAL_TARGET_PROVIDERS[target]
+                    provider_filter_fallback_to_any = False
+                    allow_unmapped_fallback = False
         stmt = (
             select(APIKey, Endpoint, ModelMap)
             .join(Endpoint, APIKey.endpoint_id == Endpoint.id)
@@ -490,6 +496,7 @@ class ModelRouter:
                     matched_rule=True,
                     exposure_supported=True,
                     rule_id=getattr(rule, "id", None),
+                    rule_identity=getattr(rule, "rule_identity", None),
                 )
             if match_priority == 1 and fallback is None:
                 target_key_ids, strategy = self._parse_rule_config(
@@ -501,6 +508,7 @@ class ModelRouter:
                     matched_rule=True,
                     exposure_supported=True,
                     rule_id=getattr(rule, "id", None),
+                    rule_identity=getattr(rule, "rule_identity", None),
                 )
         return fallback or RuleTargetSelection(
             target_key_ids=[],

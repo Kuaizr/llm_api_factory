@@ -870,6 +870,7 @@ def _build_routing_rule_out(
     normalized_formats = normalize_exposure_formats(exposure_formats)
     return RoutingRuleOut(
         id=rule.id,
+        rule_identity=rule.rule_identity,
         model_pattern=rule.model_pattern,
         group_name=rule.group_name,
         exposure_formats=normalized_formats,

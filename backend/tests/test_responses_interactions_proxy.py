@@ -11,7 +11,7 @@ from app.services import router as router_module
 from app.services.agent_transport import AgentStream, AgentStreamError
 from test_messages_interactions_proxy import I_TOOL, I_USER, RESOURCE, native_interaction_frames
 from test_messages_responses_proxy import native_response_frames
-from test_protocol_adapter_proxy import setup_proxy
+from test_protocol_adapter_proxy import assert_protocol_rule_config, setup_proxy
 
 RESPONSES = '/openai/v1/responses'
 INTERACTIONS = '/gemini/v1beta/interactions'
@@ -26,8 +26,7 @@ def test_registered_adapter_pairs_are_opt_in_and_configurable_both_ways(monkeypa
     directions = {idx: f'{src}->{dst}' for idx, (src, dst) in enumerate(
         [direction for left, right in pairs for direction in ((left, right), (right, left))], 1,
     )}
-    monkeypatch.setenv('LLM_PROTOCOL_ADAPTER_RULES', json.dumps(directions))
-    assert Settings(_env_file=None).protocol_adapter_rules == directions
+    assert_protocol_rule_config(monkeypatch, directions)
 
 
 @pytest.mark.asyncio
