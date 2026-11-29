@@ -14,7 +14,8 @@ from app.api.v1.route_modules.proxy_failures import parse_json_object_bytes
 from app.api.v1.route_modules.proxy_stream_state import AdapterStreamState
 from app.services.protocol_adapters import (
     gemini_chat, gemini_stream, interactions_chat, interactions_stream, messages_chat,
-    messages_responses, messages_responses_stream, responses_chat,
+    messages_gemini, messages_gemini_stream, messages_responses, messages_responses_stream,
+    responses_chat,
 )
 from app.services.protocol_adapters.messages_chat import UnsupportedProtocolFeature
 from app.services.protocol_adapters.responses_stream import translate_stream as translate_responses_stream
@@ -99,18 +100,21 @@ def translated_error(
 
 
 # A new rule direction needs an explicit codec pair; there is no default codec.
+_MESSAGES_GEMINI = frozenset({"message", "gemini"})
 _MESSAGES_RESPONSES = frozenset({"message", "responses"})
 _ADAPTERS = {
     frozenset({"chat", "message"}): (messages_chat, translate_messages_stream),
     frozenset({"chat", "responses"}): (responses_chat, translate_responses_stream),
     frozenset({"chat", "gemini"}): (gemini_chat, gemini_stream.translate_stream),
     frozenset({"chat", "interactions"}): (interactions_chat, interactions_stream.translate_stream),
+    _MESSAGES_GEMINI: (messages_gemini, messages_gemini_stream.translate_stream),
     _MESSAGES_RESPONSES: (messages_responses, messages_responses_stream.translate_stream),
 }
 _STRICT_STREAM_MIME = frozenset({
     frozenset({"chat", "gemini"}),
     frozenset({"chat", "interactions"}),
     _MESSAGES_RESPONSES,
+    _MESSAGES_GEMINI,
 })
 
 
@@ -156,7 +160,9 @@ def translate_proxy_response(
         pair = frozenset({source, target})
         translate_stream = _ADAPTERS[pair][1]
         stream_options = {"request_echo": responses_request} if target == "responses" else {}
-        if stream_state is not None and (source in {"gemini", "interactions"} or pair == _MESSAGES_RESPONSES):
+        if stream_state is not None and (
+            source in {"gemini", "interactions"} or pair in {_MESSAGES_RESPONSES, _MESSAGES_GEMINI}
+        ):
             stream_options["on_native_usage"] = stream_state.record_native_usage
 
         async def stream():

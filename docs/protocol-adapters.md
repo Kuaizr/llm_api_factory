@@ -51,4 +51,11 @@
 - Responses 客户端需为普通函数工具显式指定 `strict: true` 或 `strict: false`，因为 [OpenAI Responses 自动选择严格模式](https://developers.openai.com/api/reference/resources/responses/methods/create) 的规则无法无损转到 Anthropic。向 Anthropic 使用 `anthropic-version: 2023-06-01`。
 - 以 OpenAI Python SDK 3.60.0 和 Anthropic Python SDK 2.14.0 验证了两轮流式工具回放，包括交错的同名工具增量和逆序回传的结果；另用绑定 Agent 的夹具验证 token 截断、断流和错误媒体类型。验收使用模拟上游，未验证商业端点。
 
+## 实验：Anthropic Messages ↔ Gemini GenerateContent（无状态）
+
+- 在独立规则设置 `"message->gemini"`（暴露 `message`、目标 `gemini`）或 `"gemini->message"`（暴露 `gemini`、目标 `anthropic`）。只转换 Messages、GenerateContent 和 `streamGenerateContent?alt=sse`；Gemini 版本、鉴权及别名映射同前。两个方向直接转换，不经 Chat 请求或上游。
+- 支持常用文本、JSON/SSE、停止序列及普通阻塞函数工具。保留原生调用 ID；无 ID 的 Gemini 调用以合成 ID 关联，回放时按调用顺序还原原生无 ID 形状。Gemini 结果对象传给 Anthropic 时为 JSON 文本；反向普通文本放入 `{"result": ...}`。Gemini 未指定输出上限时，Messages 目标使用 `max_tokens:4096`。
+- 两个方向流式都必须有有效协议终止及干净 EOF，随后才发布成功；会合并 Gemini 晚到的用量。Gemini → Messages 缺少原生总用量时会报错，不填造最终计数。截断文本保留 token 上限语义，截断的工具参数、Gemini 思考签名、部分参数、后台工具、媒体及其它无法表达的特性明确拒绝。
+- Google Gen AI 3.6.1 和 Anthropic 2.14.0 的 Python SDK 都通过两轮工具回放，覆盖 Gemini 同名无 ID 并行调用及反序回传结果；模拟 Agent 覆盖错误 MIME、流终点损坏和终点之后断流。未连接真实商业上游。
+
 设计参考：[Magpie 的请求和事件中间层（MIT）](https://github.com/yetone/magpie/blob/c295cd4809ec27a44429383c5810875edbb19b6d/internal/gateway/ir.go)。

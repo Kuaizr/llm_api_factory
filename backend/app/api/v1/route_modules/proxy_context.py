@@ -85,7 +85,9 @@ async def prepare_candidate_request_context(
             adapter_payload, adapter_source, adapter_target, candidate.real_model
         )
         if adapter_source == "gemini" and request_is_stream:
-            upstream_payload.update(stream=True, stream_options={"include_usage": True})
+            upstream_payload["stream"] = True
+            if adapter_target == "chat":
+                upstream_payload["stream_options"] = {"include_usage": True}
         upstream_body = json.dumps(upstream_payload).encode("utf-8")
     else:
         upstream_payload, upstream_body = prepare_upstream_payload_and_body(

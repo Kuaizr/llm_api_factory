@@ -62,6 +62,7 @@ class TurnRequest:
     temperature: int | float | None = None
     top_p: int | float | None = None
     stream: bool | None = None
+    stop_sequences: tuple[str, ...] = ()
 
 
 class Finish(str, Enum):
