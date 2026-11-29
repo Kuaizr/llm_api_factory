@@ -46,6 +46,7 @@ class Settings(BaseSettings):
             "chat->gemini", "gemini->chat", "chat->interactions", "interactions->chat",
             "message->responses", "responses->message", "message->gemini", "gemini->message",
             "responses->gemini", "gemini->responses",
+            "message->interactions", "interactions->message",
         ]
     ] = Field(default_factory=dict)
     cors_allow_origins: str = "http://localhost:5173"

@@ -17,7 +17,8 @@ from app.api.v1.route_modules.proxy_failures import parse_json_object_bytes
 from app.api.v1.route_modules.proxy_stream_state import AdapterStreamState
 from app.services.protocol_adapters import (
     gemini_chat, gemini_stream, interactions_chat, interactions_stream, messages_chat,
-    messages_gemini, messages_gemini_stream, messages_responses, messages_responses_stream,
+    messages_gemini, messages_gemini_stream, messages_interactions, messages_interactions_stream,
+    messages_responses, messages_responses_stream,
     responses_chat, responses_gemini, responses_gemini_stream,
 )
 from app.services.protocol_adapters.messages_chat import UnsupportedProtocolFeature
@@ -122,6 +123,10 @@ _ADAPTERS = {
     ),
     frozenset({"message", "gemini"}): _Adapter(
         messages_gemini, messages_gemini_stream.translate_stream, native_usage_sources=frozenset({"message", "gemini"}),
+    ),
+    frozenset({"message", "interactions"}): _Adapter(
+        messages_interactions, messages_interactions_stream.translate_stream,
+        native_usage_sources=frozenset({"message", "interactions"}),
     ),
     frozenset({"message", "responses"}): _Adapter(
         messages_responses, messages_responses_stream.translate_stream, native_usage_sources=frozenset({"message", "responses"}),

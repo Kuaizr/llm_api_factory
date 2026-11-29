@@ -65,4 +65,11 @@
 - Gemini 非空 `stopSequences`、Responses 自动或严格工具校验（该方向需 `strict:false`）、服务端状态、思考签名、宿主工具和不可表示的限制明确拒绝。温度暂用已验证的 `0–1` 公共范围，不调整客户端给出的值。
 - Google Gen AI 3.6.1 与 OpenAI 3.60.0 的 Python SDK 两轮工具回放通过，覆盖并行、逆序结果和 ID 还原；模拟 Agent 验证截断、错误 MIME 和终态后断流。未连接真实商业上游。
 
+## 实验：Anthropic Messages ↔ Gemini Interactions（无状态）
+
+- 在独立规则设置 `"message->interactions"`（暴露 `message`、目标 `gemini`）或 `"interactions->message"`（暴露 `gemini`、目标 `anthropic`）。仅转换创建和生成请求，不经 Chat。Interactions 上游使用 `store:false`；未指定输出上限时，Messages 上游使用 `max_tokens:4096`。
+- 支持 JSON、SSE、常用文本、请求停止序列及普通函数工具。用 `step.id` ↔ `tool_use.id` 回放完整历史，不使用服务端续聊 ID。普通工具的 `requires_action` 映射为 Messages `tool_use`；正常完成映射为 `end_turn`。Interactions 未提供可等价表达的截断原因，不能把 `incomplete` 和 Messages `max_tokens` 假装成正常完成。
+- 两个方向都等待有效终态、通过原生用量校验并确认 EOF 才报告成功；不支持签名、后台任务、宿主工具、服务端续接和其他不可表示的字段。检索、取消、删除和其他资源仍使用原生路由。
+- 用 Google Gen AI 3.6.1 和 Anthropic 2.14.0 Python SDK 验证了两轮工具回放（包括同名并行）、类型化事件和用量；模拟 Agent 验证了无可映射终态、错误 MIME 和终态后断流。未连接商业上游。
+
 设计参考：[Magpie 的请求和事件中间层（MIT）](https://github.com/yetone/magpie/blob/c295cd4809ec27a44429383c5810875edbb19b6d/internal/gateway/ir.go)。
