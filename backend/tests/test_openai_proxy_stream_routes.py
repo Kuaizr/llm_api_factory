@@ -185,7 +185,9 @@ async def test_proxy_stream_path_records_usage_metrics(
     assert len(attempts) == 1
     assert attempts[0].outcome == "success"
     assert attempts[0].failure_reason is None
-    assert attempts[0].latency_ms >= metrics.ttft_ms
+    # TTFT includes request parsing and routing; attempt latency starts later.
+    assert 0 <= metrics.ttft_ms <= metrics.latency_ms
+    assert attempts[0].latency_ms >= 0
     sent_payload = json.loads(requests[0].content)
     assert sent_payload["stream_options"]["include_usage"] is True
 
