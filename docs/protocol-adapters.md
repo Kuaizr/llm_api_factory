@@ -1,6 +1,6 @@
-# 实验：OpenAI Chat ↔ Anthropic Messages
+# 实验：五种生成协议的双向适配
 
-此功能默认关闭。标准代理及现有路由协议、Factory Key 权限、熔断、用量记录和 Agent 出口保持原有语义。实验仅接受生成请求，不修改 Agent 协议，不增加公网入口。
+OpenAI Chat Completions、OpenAI Responses、Anthropic Messages、Gemini GenerateContent 和 Gemini Interactions 共覆盖 10 个无状态配对、20 个转换方向。此功能默认关闭。标准代理及现有路由协议、Factory Key 权限、熔断、用量记录和 Agent 出口保持原有语义。实验仅接受生成请求，不修改 Agent 协议，不增加公网入口。
 
 ## 在独立测试实例启用
 
@@ -20,7 +20,7 @@
 - 多轮文本、系统指令、常用生成参数，普通函数工具定义、工具调用和工具结果；同时适配非流式 JSON 与 HTTP SSE。
 - 按客户端协议还原对话或流式事件；保留工具调用 ID、结束原因和上游提供的基本用量。在上游仅在最后提供 input usage 的情况下，客户端只能在流尾拿到它。上游的原生正文仍用于用量观测。
 - 跨协议请求不会把下游查询参数、认证头或厂商专用头部转发给另一家上游。如果上游流中途终止或不符合已支持的事件，发送协议错误，不续写、不伪造成功终止。
-- 不承诺图片、私有推理签名、厂商专用工具、严格结构化输出或其它协议扩展。需要这些能力时走原生路径。不支持的转换请求返回 400；不是把字段静默丢弃后继续执行。Responses、Gemini、跨协议服务端续聊 ID、WebSocket、模型列表与 Embeddings 不属于这一阶段。
+- 不承诺图片、私有推理签名、厂商专用工具、严格结构化输出或其它协议扩展。需要这些能力时走原生路径。不支持的转换请求返回 400；不是把字段静默丢弃后继续执行。跨协议服务端续聊 ID、WebSocket、模型列表与 Embeddings 不在此转换范围内。各配对支持的字段与终态不完全相同，见下文。
 - 开发与集成测试使用 mock upstream。另用真实 Claude Code 2.1.332 验证了 `Read` 工具往返：`ANTHROPIC_BASE_URL` 以 `/anthropic` 结尾，使用不请求推理强度的别名（测试为 `claude-3-5-haiku-20241022`），设置 `DISABLE_PROMPT_CACHING=1`，以 `--bare` 启动。先以确定性 Chat 服务确认协议，再在 loopback 通过 Ollama 0.17.6 的真实 `qwen2.5:3b` 完成同一轮 Read（确实读到指定文件并把工具结果送回真实模型）。这只验证该模型及配置；`qwen3:4b` 测试超时，没有通过。`metadata.user_id` 属于客户端标识，不转发给 Chat；未知元数据、显式缓存控制和推理配置仍会被拒绝。
 
 ## 实验：Responses ↔ Chat（无状态）
@@ -77,5 +77,11 @@
 - 在独立规则设置 `"responses->interactions"`（暴露 `response`、目标 `gemini`）或 `"interactions->responses"`（暴露 `gemini`、目标 `openai`）。仅转换创建请求，不经 Chat。上游统一发送 `store:false`；检索、取消、删除及其它资源操作不经过此桥。
 - 支持文本、JSON/SSE 和普通并行函数调用；Responses `call_id` ↔ Interactions `step.id`，与 Responses 输出项 ID 独立。历史需完整回传。Interactions 的普通工具 `requires_action` 对应带工具的 Responses `completed`。无法等价表达的 `incomplete`、停止序列、严格工具约束和服务端续聊明确拒绝。
 - 两向流式均等待有效终态、经过校验的用量和干净 EOF。用 OpenAI 3.60.0 和 Google Gen AI 3.6.1 Python SDK 验证原生事件、交错工具和两轮回放；用模拟 Agent 验证晚到计数、错误 MIME 和终态后断流，未连接商业上游。
+
+## 实验：Gemini GenerateContent ↔ Gemini Interactions（无状态）
+
+- 在独立规则设置 `"gemini->interactions"` 或 `"interactions->gemini"`。两个方向的暴露格式和目标 Provider 都是 `gemini`，但出站路径按目标协议区分：GenerateContent 以可信模型映射构造路径，流式只添加受信的 `alt=sse`；Interactions 仅调用创建端点并发送 `store:false`。没有启用适配时，同 Provider 请求仍走原生路径。
+- 支持纯文本、JSON/SSE、最多五个停止序列、普通并行函数工具。用完整历史回放；原生调用 ID 保留，无 ID 的 GenerateContent 调用在 Interactions 可使用响应范围内生成的 ID，回到 GenerateContent 时仅移除对应的生成 ID。无等价含义的截断、思考签名、后台/宿主工具或服务端续聊不会转换。
+- 两向流式等待有效终态、校验用量和正常 EOF 才报告成功。Google Gen AI Python SDK 3.6.1 验证两个 API 各自两轮回放，模拟 Agent 验证晚到用量、错误 MIME 和终态后断流；未连接商业上游。
 
 设计参考：[Magpie 的请求和事件中间层（MIT）](https://github.com/yetone/magpie/blob/c295cd4809ec27a44429383c5810875edbb19b6d/internal/gateway/ir.go)。

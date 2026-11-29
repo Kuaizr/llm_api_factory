@@ -16,7 +16,8 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from app.api.v1.route_modules.proxy_failures import parse_json_object_bytes
 from app.api.v1.route_modules.proxy_stream_state import AdapterStreamState
 from app.services.protocol_adapters import (
-    gemini_chat, gemini_stream, interactions_chat, interactions_stream, messages_chat,
+    gemini_chat, gemini_interactions, gemini_interactions_stream, gemini_stream,
+    interactions_chat, interactions_stream, messages_chat,
     messages_gemini, messages_gemini_stream, messages_interactions, messages_interactions_stream,
     messages_responses, messages_responses_stream,
     responses_chat, responses_gemini, responses_gemini_stream,
@@ -121,6 +122,10 @@ _ADAPTERS = {
     ),
     frozenset({"chat", "interactions"}): _Adapter(
         interactions_chat, interactions_stream.translate_stream, native_usage_sources=frozenset({"interactions"}),
+    ),
+    frozenset({"gemini", "interactions"}): _Adapter(
+        gemini_interactions, gemini_interactions_stream.translate_stream,
+        native_usage_sources=frozenset({"gemini", "interactions"}),
     ),
     frozenset({"message", "gemini"}): _Adapter(
         messages_gemini, messages_gemini_stream.translate_stream, native_usage_sources=frozenset({"message", "gemini"}),
