@@ -11,8 +11,8 @@ from hashlib import sha256
 import hmac
 import time
 
-from . import messages_responses as common
-from .messages_chat import UnsupportedProtocolFeature
+from . import messages_turn, responses_turn
+from .messages_chat import UnsupportedProtocolFeature, _expect, _object
 from .responses_reasoning_carrier import ResponsesReasoningCarrier, _json, validate_reasoning_item
 from .turn import ToolCall, ToolResult, validate_reply
 
@@ -44,9 +44,9 @@ def _native_parts(items: list) -> tuple[list[dict], dict[str, str]]:
     calls = {}
     ids: set[str] = set()
     for raw in items:
-        item = common._object(raw, "output item")
+        item = _object(raw, "output item")
         kind = item.get("type")
-        common._item_id(item, "output item", ids, required=True)
+        responses_turn.check_item_id(item, "output item", ids, required=True)
         if kind == "reasoning":
             validate_reasoning_item(item)
             if item.get("status") not in (None, "completed", "incomplete"):
@@ -56,7 +56,7 @@ def _native_parts(items: list) -> tuple[list[dict], dict[str, str]]:
                 raise UnsupportedProtocolFeature("Unsupported Responses assistant phase")
             visible.append({k: v for k, v in item.items() if k != "phase"})
         elif kind == "function_call":
-            block = common._responses_call(item, "output tool call")
+            block = responses_turn.decode_call(item, "output tool call")
             calls[block.call_id] = block.name
             visible.append(item)
         else:
@@ -65,11 +65,11 @@ def _native_parts(items: list) -> tuple[list[dict], dict[str, str]]:
 
 
 def _visible_reply(response: dict, model: str) -> tuple[dict, dict[str, str]]:
-    raw = common._expect(response.get("output"), list, "output")
+    raw = _expect(response.get("output"), list, "output")
     visible, calls = _native_parts(raw)
-    reply = common._decode_responses_reply({**response, "output": visible})
+    reply = responses_turn.decode_reply({**response, "output": visible})
     validate_reply(reply.blocks, reply.finish)
-    message = common._encode_message_reply(reply, model)
+    message = messages_turn.encode_reply(reply, model)
     if response.get("status") == "completed":
         for block in message["content"]:
             if block["type"] == "tool_use":
@@ -112,7 +112,7 @@ def _restore(token: object, carrier: ResponsesReasoningCarrier, prefix: list, vi
 
 def encode_request(payload: dict, model: str, carrier: ResponsesReasoningCarrier) -> dict:
     """Restore only authenticated, unedited assistant turns into stateless input."""
-    entries = common._expect(payload.get("messages"), list, "messages")
+    entries = _expect(payload.get("messages"), list, "messages")
     if len(entries) > _MAX_HISTORY:
         raise UnsupportedProtocolFeature("Too many Messages continuation history turns")
     clean, tokens, system_entries = [], [], {}
@@ -120,9 +120,9 @@ def encode_request(payload: dict, model: str, carrier: ResponsesReasoningCarrier
     # Keep it in order as a Responses system message, rather than folding it
     # into top-level instructions or mistaking it for user/tool output.
     for entry in entries:
-        entry = common._object(entry, "Messages history entry", "role", "content")
+        entry = _object(entry, "Messages history entry", "role", "content")
         if entry.get("role") == "system":
-            text = common._message_text(entry.get("content"), "in-band system message")
+            text = messages_turn.decode_text(entry.get("content"), "in-band system message")
             if not text:
                 raise UnsupportedProtocolFeature("In-band system message requires text")
             system_entries.setdefault(len(clean), []).append({"type": "message", "role": "system", "content": [
@@ -137,14 +137,14 @@ def encode_request(payload: dict, model: str, carrier: ResponsesReasoningCarrier
             token, blocks = blocks[0]["data"], blocks[1:]
         clean.append({**entry, "content": blocks})
         tokens.append(token)
-    request = common._decode_request({**payload, "messages": clean}, True)
-    result = common._encode_request(replace(request, turns=()), model, False)
+    request = messages_turn.decode_request({**payload, "messages": clean})
+    result = responses_turn.encode_request(replace(request, turns=()), model)
     items: list[dict] = []
     used: dict[str, str] = {}
     for index, (turn, token) in enumerate(zip(request.turns, tokens, strict=True)):
         items.extend(system_entries.get(index, ()))
         if token is not None:
-            native, aliases = _restore(token, carrier, items, [common._message_block(block) for block in turn.blocks])
+            native, aliases = _restore(token, carrier, items, [messages_turn.encode_block(block) for block in turn.blocks])
             if used.keys() & aliases.keys():
                 _fail()
             items.extend(native)
@@ -159,7 +159,7 @@ def encode_request(payload: dict, model: str, carrier: ResponsesReasoningCarrier
                     _fail()
                 block = replace(block, call_id=used[block.call_id])
             blocks.append(block)
-        items.extend(common._responses_turn(replace(turn, blocks=tuple(blocks))))
+        items.extend(responses_turn.encode_turn(replace(turn, blocks=tuple(blocks))))
     items.extend(system_entries.get(len(clean), ()))
     input_fingerprint(items)
     result["input"] = items

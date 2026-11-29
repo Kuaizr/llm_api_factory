@@ -7,8 +7,8 @@ from app.services.protocol_adapters.messages_responses import (
     UnsupportedProtocolFeature,
     convert_request,
     convert_response,
-    response_item_id,
 )
+from app.services.protocol_adapters.responses_turn import response_item_id
 
 
 def text(value):

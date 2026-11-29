@@ -9,7 +9,7 @@ from .interactions_turn import (
     read_stop_sequences,
 )
 from .messages_chat import UnsupportedProtocolFeature, _fail, _object, _string
-from .messages_responses import _decode_message_reply, _decode_request, _encode_message_reply, _encode_request
+from . import messages_turn
 
 
 def _from_message(source: str, target: str, model: str) -> bool:
@@ -28,9 +28,9 @@ def convert_request(payload: dict, source: str, target: str, model: str) -> dict
         # Interactions can preserve the same native request control.
         stops = read_stop_sequences(payload.get("stop_sequences"), "stop_sequences")
         without_stops = {key: value for key, value in payload.items() if key != "stop_sequences"}
-        return encode_interactions_request(replace(_decode_request(without_stops, from_message=True), stop_sequences=stops), model)
+        return encode_interactions_request(replace(messages_turn.decode_request(without_stops), stop_sequences=stops), model)
     turn = decode_interactions_request(payload)
-    result = _encode_request(turn, model, to_message=True)
+    result = messages_turn.encode_request(turn, model)
     if turn.stop_sequences:
         result["stop_sequences"] = list(turn.stop_sequences)
     return result
@@ -43,8 +43,8 @@ def convert_response(payload: dict, source: str, target: str, model: str) -> dic
     if payload.get("error") is not None:
         _fail("response.error", "expected a successful response")
     if from_message:
-        return encode_interactions_reply(_decode_message_reply(payload), model)
-    return _encode_message_reply(decode_interactions_reply(payload), model)
+        return encode_interactions_reply(messages_turn.decode_reply(payload), model)
+    return messages_turn.encode_reply(decode_interactions_reply(payload), model)
 
 
 __all__ = ["UnsupportedProtocolFeature", "convert_request", "convert_response"]

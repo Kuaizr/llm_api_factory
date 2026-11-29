@@ -8,7 +8,7 @@ from .gemini_turn import (
     decode_gemini_reply, decode_gemini_request, encode_gemini_reply, encode_gemini_request, read_stop_sequences,
 )
 from .messages_chat import UnsupportedProtocolFeature, _fail, _object, _string
-from .messages_responses import _decode_message_reply, _decode_request, _encode_message_reply, _encode_request
+from . import messages_turn
 
 
 def _direction(source: str, target: str, model: str) -> bool:
@@ -27,10 +27,10 @@ def convert_request(payload: dict, source: str, target: str, model: str) -> dict
         # Gemini can preserve a nonempty stop_sequences list.
         stops = read_stop_sequences(payload.get("stop_sequences"), "stop_sequences")
         body = {key: value for key, value in payload.items() if key != "stop_sequences"}
-        turn = replace(_decode_request(body, from_message=True), stop_sequences=stops)
+        turn = replace(messages_turn.decode_request(body), stop_sequences=stops)
         return encode_gemini_request(turn)
     turn = decode_gemini_request(payload)
-    result = _encode_request(turn, model, to_message=True)
+    result = messages_turn.encode_request(turn, model)
     if turn.stop_sequences:
         result["stop_sequences"] = list(turn.stop_sequences)
     return result
@@ -43,8 +43,8 @@ def convert_response(payload: dict, source: str, target: str, model: str) -> dic
     if payload.get("error") is not None:
         _fail("response.error", "expected a successful response")
     if from_message:
-        return encode_gemini_reply(_decode_message_reply(payload), model)
-    return _encode_message_reply(decode_gemini_reply(payload), model)
+        return encode_gemini_reply(messages_turn.decode_reply(payload), model)
+    return messages_turn.encode_reply(decode_gemini_reply(payload), model)
 
 
 __all__ = ["UnsupportedProtocolFeature", "convert_request", "convert_response"]
