@@ -208,6 +208,7 @@ async def _resolve_allowed_rule_groups_from_token(
 
     resolved_groups = groups or ["default"]
     request.state.route_allowed_rule_groups = resolved_groups
+    request.state.route_factory_key_scope = (str(factory_key.id), token_hash)
     return resolved_groups
 
 

@@ -7,7 +7,8 @@ OpenAI Chat Completions、OpenAI Responses、Anthropic Messages、Gemini Generat
 - [HTTP 矩阵测试](<../backend/tests/test_protocol_adapter_matrix.py>) 对每个方向分别验证 JSON 与 SSE，使用独立原生上游响应，检查路径、鉴权头隔离、SSE 终态和 JSON 用量。专项测试另覆盖 SDK 工具回放、Agent、原生资源与规则隔离。模拟通过不是供应商服务兼容认证。
 - 实验分支不部署到生产，也不要求任何更改来保留原有直通功能。若未来做商业上游验证，先在独立实例选一个方向、一个模型、一条专用规则和短期上游凭据；先测普通文本，再测 SSE、普通函数回放、取消／断流和不受支持字段。若厂商返回差异，保持该方向关闭，不通过关闭校验兼容。
 - Direct 与新版 Agent 都不会缓存上游 `Set-Cookie` 并把它附带到后续请求；已有原生请求是否能显式发送 `Cookie` 仍由原有请求头策略决定。使用绑定 Agent 的端点时，仅更新 Factory 不会更新远端 Agent；在独立验证环境中两端都要使用包含该隔离的版本。
-- 多轮工具使用完整明文历史。跨协议服务端续聊仍明确拒绝；[续接设计约束](<protocol-adapter-pairs.md#跨请求续接独立于无状态适配>)不是本次上线承诺。生产原生续聊功能不经适配器。
+- 多轮工具使用完整内联历史。跨协议服务端续聊仍明确拒绝；[续接设计约束](<protocol-adapter-pairs.md#跨请求续接独立于无状态适配>)不是本次上线承诺。生产原生续聊功能不经适配器。下文的专用 Claude Code 规则通过客户端携带密封状态，仍不使用服务端续聊 ID。
+- 后续独立真机验收：官方 OpenAI Chat / Responses 的 `gpt-4.1-mini`，每个目标分别接其余四种入口，文本与两轮单函数合计各 16/16（JSON / SSE）；Chat ↔ Responses 并行函数另计 4/4。官方 Gemini GenerateContent 的 `gemini-2.5-flash` 文本 8/8，带签名工具响应仍明确拒绝；官方 Interactions 仅原生基线通过，目标 Anthropic 仅模拟。下方各配对的模拟测试是单独的早期验收，不代表没有后续商业覆盖。
 
 ## 在独立测试实例启用
 
@@ -57,6 +58,21 @@ OpenAI Chat Completions、OpenAI Responses、Anthropic Messages、Gemini Generat
 - `max_tokens` 与 `incomplete/max_output_tokens` 可互转；无法安全恢复的截断工具参数、推理签名、宿主工具、服务端续聊和非空请求 `stop_sequences` 拒绝转换。若上游 Messages 已正常因 `stop_sequence` 结束，只能映射成 Responses `completed`，不能携带厂商的停止序列字段。
 - Responses 客户端需为普通函数工具显式指定 `strict: true` 或 `strict: false`，因为 [OpenAI Responses 自动选择严格模式](https://developers.openai.com/api/reference/resources/responses/methods/create) 的规则无法无损转到 Anthropic。向 Anthropic 使用 `anthropic-version: 2023-06-01`。
 - 以 OpenAI Python SDK 3.60.0 和 Anthropic Python SDK 2.14.0 验证了两轮流式工具回放，包括交错的同名工具增量和逆序回传的结果；另用绑定 Agent 的夹具验证 token 截断、断流和错误媒体类型。验收使用模拟上游，未验证商业端点。
+
+### Claude Code + `gpt-6.2-sol`（可选 Responses 续传）
+
+用同模型、同凭据在隔离实例验收：Claude Code 2.1.332 通过 `/anthropic/v1/messages` 写入、读回 SVG 并正常结束，三轮均走官方 `/v1/responses`、HTTP 200 SSE；未回退 Chat 或换模型。官方 Chat 可跑这个模型的文本，但不能完成这个模型的原生工具调用。
+
+1. 建立独立的非 `default` 规则组（例如 `claude-sol`），只分配给使用方的 Factory Key。精确映射 `gpt-6.2-sol`，规则仅选择一个静态 OpenAI Key。端点必须 Direct 连接 `https://api.openai.com/v1`（`Authorization: Bearer`），不可配置 Agent、OAuth、出站自定义头、Cookie、URL 或请求模板。Factory 必须配置稳定的 `LLM_DATA_ENCRYPTION_KEY`。
+2. 在原 `LLM_PROTOCOL_ADAPTER_RULES` 中合并此条（数字与 UUID 需换成实际规则值）：
+
+   ```json
+   {"42":{"direction":"message->responses","rule_identity":"370ad551-0400-4e0a-a445-b709c9ab7930","responses_reasoning_replay":true}}
+   ```
+
+3. Claude Code 设置 `ANTHROPIC_BASE_URL=<LMF地址>/anthropic`，`ANTHROPIC_API_KEY` 使用专用 Factory Key，`ANTHROPIC_CUSTOM_HEADERS='X-Rule-Group: claude-sol'`，选 `--model gpt-6.2-sol`。已验证的客户端设置为 `CLAUDE_CODE_DISABLE_THINKING=1`、`CLAUDE_CODE_EFFORT_LEVEL=unset`、`DISABLE_PROMPT_CACHING=1`，避免发出 Anthropic 专有选项；这不会关闭 OpenAI 上游推理。不要用会禁用工具的 `--bare` 运行工具项目。
+
+仅支持 SSE：先完整校验官方终态及 EOF，再发送 Messages 事件，不逐 token 实时转发。请求保持 `store:false`；密封数据不写入 Factory 数据库或请求体 dump，由 Claude Code 在完整历史中携带，需避免共享含该数据的客户端日志。密封状态绑定调用方、规则、端点、上游凭据、模型及历史，24 小时过期；缺失、篡改、过期或跨路由会明确拒绝。此开关默认关闭，不会改变常规转换或原生请求。
 
 ## 实验：Anthropic Messages ↔ Gemini GenerateContent（无状态）
 

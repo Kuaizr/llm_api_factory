@@ -85,7 +85,8 @@ def assert_protocol_rule_config(monkeypatch, directions):
     rules = {key: {"direction": value, "rule_identity": str(uuid4())} for key, value in directions.items()}
     monkeypatch.setenv("LLM_PROTOCOL_ADAPTER_RULES", json.dumps(rules))
     configured = Settings(_env_file=None).protocol_adapter_rules
-    assert {key: value.model_dump(mode="json") for key, value in configured.items()} == rules
+    assert {key: value.model_dump(mode="json", exclude_unset=True) for key, value in configured.items()} == rules
+    assert not any(value.responses_reasoning_replay for value in configured.values())
 
 
 def sse(payload):

@@ -22,6 +22,7 @@ from app.services.protocol_adapters import (
     messages_responses, messages_responses_stream,
     responses_chat, responses_gemini, responses_gemini_stream,
     responses_interactions, responses_interactions_stream,
+    responses_reasoning_bridge, responses_reasoning_stream,
 )
 from app.services.protocol_adapters.messages_chat import UnsupportedProtocolFeature
 from app.services.protocol_adapters.responses_stream import translate_stream as translate_responses_stream
@@ -173,12 +174,55 @@ def can_translate_payload(
     return True
 
 
+async def _stream_reasoning_to_messages(original, model, replay, stream_state):
+    emit = messages_responses_stream._message_event
+    try:
+        native = await responses_reasoning_stream.collect_response(original)
+        carrier, prefix = replay
+        reply = responses_reasoning_bridge.encode_reply(native, model, carrier, prefix)
+        content = reply.pop("content")
+        finish = reply["stop_reason"]
+        usage = reply["usage"]
+        # Prepare every frame before revealing a continuation or a tool.
+        frames = [emit("message_start", message={**reply, "content": [], "stop_reason": None,
+                                               "usage": {**usage, "output_tokens": 0}})]
+        for index, block in enumerate(content):
+            kind = block["type"]
+            start = block if kind == "redacted_thinking" else (
+                {**block, "input": {}} if kind == "tool_use" else {"type": "text", "text": ""}
+            )
+            frames.append(emit("content_block_start", index=index, content_block=start))
+            if kind == "tool_use":
+                arguments = responses_reasoning_bridge._json(block["input"]).decode("ascii")
+                frames.append(emit("content_block_delta", index=index,
+                                   delta={"type": "input_json_delta", "partial_json": arguments}))
+            elif kind == "text" and block["text"]:
+                frames.append(emit("content_block_delta", index=index,
+                                   delta={"type": "text_delta", "text": block["text"]}))
+            frames.append(emit("content_block_stop", index=index))
+        frames.append(emit("message_delta", delta={"stop_reason": finish, "stop_sequence": None}, usage=usage))
+        stop = emit("message_stop")
+    except (responses_reasoning_stream.StreamProtocolError, UnsupportedProtocolFeature, UnicodeError, RecursionError, ValueError):
+        if stream_state is not None:
+            stream_state.record_terminal(False)
+        yield emit("error", error={"type": "api_error", "message": "The upstream Responses continuation could not be translated"})
+        return
+    if stream_state is not None:
+        stream_state.record_native_usage({"usage": native["usage"]})
+    for frame in frames:
+        yield frame
+    if stream_state is not None:
+        stream_state.record_terminal(True)
+    yield stop
+
+
 def translate_proxy_response(
     response: Response, *, source: str, target: str, model: str,
     stream_state: AdapterStreamState | None = None,
     debug_headers: dict[str, str] | None = None,
     include_chat_usage: bool = False,
     responses_request: dict | None = None,
+    reasoning_replay=None,
 ) -> Response:
     headers = {k: v for k, v in response.headers.items() if k in _RESPONSE_HEADERS}
     if debug_headers:
@@ -195,12 +239,15 @@ def translate_proxy_response(
             stream_options["on_native_usage"] = stream_state.record_native_usage
 
         async def stream():
-            translated = adapter.stream(
-                original, source, target, model,
-                on_terminal=stream_state.record_terminal if stream_state else None,
-                include_chat_usage=include_chat_usage,
-                **stream_options,
-            )
+            if reasoning_replay is not None:
+                translated = _stream_reasoning_to_messages(original, model, reasoning_replay, stream_state)
+            else:
+                translated = adapter.stream(
+                    original, source, target, model,
+                    on_terminal=stream_state.record_terminal if stream_state else None,
+                    include_chat_usage=include_chat_usage,
+                    **stream_options,
+                )
             try:
                 async with aclosing(translated):
                     async for chunk in translated:

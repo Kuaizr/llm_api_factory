@@ -112,7 +112,7 @@ async def _proxy_openai_request(
     if not candidates:
         raise HTTPException(status_code=404, detail="No available API keys")
 
-    dump_rule = await _find_dump_rule(
+    dump_rule = None if any(candidate.reasoning_rule_identity for candidate in candidates) else await _find_dump_rule(
         session,
         model_alias,
         effective_group,
@@ -145,6 +145,7 @@ async def _proxy_openai_request(
                 model_payload_keys=model_payload_keys,
                 redis=redis,
                 client=client,
+                effective_group=effective_group,
             )
         except UnsupportedProtocolFeature as exc:
             return translated_error(adapter_source or "chat", 400, str(exc))
@@ -209,6 +210,7 @@ async def _proxy_openai_request(
                     stream_state=candidate_context.adapter_stream_state,
                     debug_headers=candidate_context.debug_headers,
                     responses_request=payload if adapter_source == "responses" else None,
+                    reasoning_replay=candidate_context.reasoning_replay,
                     include_chat_usage=(
                         isinstance(stream_options, dict) and stream_options.get("include_usage") is True
                     ),

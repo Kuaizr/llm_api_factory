@@ -2,7 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, PositiveInt
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -16,7 +16,15 @@ class ProtocolAdapterRuleBinding(BaseModel):
     ]
     rule_identity: str = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 
+    responses_reasoning_replay: bool = False
+
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+    @model_validator(mode="after")
+    def check_replay_direction(self):
+        if self.responses_reasoning_replay and self.direction != "message->responses":
+            raise ValueError("Responses reasoning replay requires a message->responses rule")
+        return self
 
 
 class Settings(BaseSettings):

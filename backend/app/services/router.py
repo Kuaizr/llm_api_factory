@@ -35,6 +35,7 @@ class RouteCandidate:
     endpoint: Endpoint
     real_model: str
     adapter_target_protocol: str | None = None
+    reasoning_rule_identity: str | None = None
 
     @property
     def execution_mode(self) -> str:
@@ -119,6 +120,7 @@ class ModelRouter:
         if effective_group.lower() != "default" and not target_key_ids:
             return [], effective_group
         adapter_target = None
+        reasoning_rule_identity = None
         if (
             adapter_source_protocol
             and selection.rule_id is not None
@@ -135,6 +137,10 @@ class ModelRouter:
                         # Never dispatch natively under a matching-source opt-in.
                         return [], effective_group
                     adapter_target = target
+                    if binding.responses_reasoning_replay:
+                        if len(target_key_ids) != 1:
+                            return [], effective_group
+                        reasoning_rule_identity = binding.rule_identity
                     provider_filters = EXPERIMENTAL_TARGET_PROVIDERS[target]
                     provider_filter_fallback_to_any = False
                     allow_unmapped_fallback = False
@@ -188,7 +194,7 @@ class ModelRouter:
 
         if adapter_target:
             candidates = [
-                replace(candidate, adapter_target_protocol=adapter_target)
+                replace(candidate, adapter_target_protocol=adapter_target, reasoning_rule_identity=reasoning_rule_identity)
                 for candidate in candidates
             ]
         ordered = await self.order_candidates(
