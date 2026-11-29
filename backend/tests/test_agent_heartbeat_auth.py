@@ -7,7 +7,9 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from app.api.v1 import routes as routes_module
+from app.api.v1 import route_helpers
+from app.api.v1.route_modules import agent_handlers
+from app.api.v1.routes import router as v1_router
 from app.core.config import Settings
 from app.db.session import get_session
 from app.services.agents import hash_agent_token
@@ -64,12 +66,13 @@ async def test_agent_heartbeat_rejects_invalid_token(
             auth_token_hash=hash_agent_token("secret"),
         )
 
-    monkeypatch.setattr(routes_module, "get_settings", lambda: settings)
-    monkeypatch.setattr(routes_module, "get_agent_by_name", fake_get_agent_by_name)
-    monkeypatch.setattr(routes_module, "upsert_agent", fake_upsert_agent)
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(agent_handlers, "get_settings", lambda: settings)
+    monkeypatch.setattr(route_helpers, "get_agent_by_name", fake_get_agent_by_name)
+    monkeypatch.setattr(agent_handlers, "upsert_agent", fake_upsert_agent)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
 
     transport = httpx.ASGITransport(app=app)
@@ -113,12 +116,13 @@ async def test_agent_heartbeat_accepts_valid_token(
             auth_token_hash=hash_agent_token("secret"),
         )
 
-    monkeypatch.setattr(routes_module, "get_settings", lambda: settings)
-    monkeypatch.setattr(routes_module, "get_agent_by_name", fake_get_agent_by_name)
-    monkeypatch.setattr(routes_module, "upsert_agent", fake_upsert_agent)
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(agent_handlers, "get_settings", lambda: settings)
+    monkeypatch.setattr(route_helpers, "get_agent_by_name", fake_get_agent_by_name)
+    monkeypatch.setattr(agent_handlers, "upsert_agent", fake_upsert_agent)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
 
     transport = httpx.ASGITransport(app=app)

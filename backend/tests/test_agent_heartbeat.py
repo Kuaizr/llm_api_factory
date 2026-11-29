@@ -5,7 +5,9 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from app.api.v1 import routes as routes_module
+from app.api.v1 import route_helpers
+from app.api.v1.route_modules import agent_handlers
+from app.api.v1.routes import router as v1_router
 from app.core.config import Settings
 from app.db.session import get_session
 
@@ -42,11 +44,12 @@ async def test_agent_heartbeat_updates(monkeypatch: pytest.MonkeyPatch) -> None:
             last_seen_at=now or datetime(2024, 1, 1, tzinfo=timezone.utc),
         )
 
-    monkeypatch.setattr(routes_module, "get_settings", lambda: settings)
-    monkeypatch.setattr(routes_module, "upsert_agent", fake_upsert_agent)
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(agent_handlers, "get_settings", lambda: settings)
+    monkeypatch.setattr(agent_handlers, "upsert_agent", fake_upsert_agent)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
 
     transport = httpx.ASGITransport(app=app)
@@ -72,10 +75,11 @@ async def test_agent_heartbeat_requires_auth(monkeypatch: pytest.MonkeyPatch) ->
     async def override_session():
         yield FakeSession()
 
-    monkeypatch.setattr(routes_module, "get_settings", lambda: settings)
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(agent_handlers, "get_settings", lambda: settings)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
 
     transport = httpx.ASGITransport(app=app)

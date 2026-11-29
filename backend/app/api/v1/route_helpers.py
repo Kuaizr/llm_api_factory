@@ -215,23 +215,24 @@ async def _resolve_allowed_rule_groups_from_token(
 async def _resolve_rule_group_from_token(
     session: AsyncSession,
     request: Request,
-    payload_rule_group: str,
+    requested_group: str | None,
 ) -> str:
-    """解析请求中的对外访问 Key，验证权限并返回可用的规则组。"""
+    """Resolve an explicitly selected group, or choose an authorized default."""
     settings = get_settings()
     token = _extract_route_api_key(request)
-    normalized_payload_group = (payload_rule_group or "default").strip() or "default"
     if token and verify_admin_session_token(token, settings):
-        return normalized_payload_group
+        return requested_group or "default"
 
     allowed_groups = await _resolve_allowed_rule_groups_from_token(session, request)
     allowed_group_map = {group.lower(): group for group in allowed_groups}
-    requested_group = normalized_payload_group.lower()
-    if requested_group in allowed_group_map:
-        return allowed_group_map[requested_group]
+    if requested_group is None:
+        return allowed_group_map.get("default", allowed_groups[0])
 
-    # 请求组无权限时，返回当前 Key 绑定的首个规则组
-    return allowed_groups[0]
+    selected = allowed_group_map.get(requested_group.lower())
+    if selected is None:
+        # Match the response for a group with no eligible routes; do not reveal group existence.
+        raise HTTPException(status_code=404, detail="No available API keys")
+    return selected
 
 
 async def _find_dump_rule(

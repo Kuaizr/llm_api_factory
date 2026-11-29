@@ -5,7 +5,9 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1 import routes as routes_module
+from app.api.v1 import route_helpers
+from app.api.v1.route_modules import proxy_models
+from app.api.v1.routes import router as v1_router
 from app.core.config import Settings
 from app.db.models import APIKey, Endpoint, FactoryAccessKey, ModelMap, RoutingRule
 from app.db.session import get_session
@@ -112,13 +114,13 @@ def _build_app(
     async def override_session():
         yield session
 
-    monkeypatch.setattr(routes_module, "get_settings", lambda: settings)
-    monkeypatch.setattr(routes_module, "get_redis", fake_get_redis)
-    monkeypatch.setattr(routes_module, "get_notifier", lambda: None)
-    monkeypatch.setattr(routes_module, "get_http_client", fake_get_http_client)
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(proxy_models, "get_redis", fake_get_redis)
+    monkeypatch.setattr(proxy_models, "get_notifier", lambda: None)
+    monkeypatch.setattr(proxy_models, "get_http_client", fake_get_http_client)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
     return app
 

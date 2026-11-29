@@ -5,7 +5,7 @@ import httpx
 import pytest
 from starlette.requests import Request
 
-from app.api.v1 import routes
+from app.api.v1.route_modules import proxy_agent_handler
 from app.api.v1.route_modules.proxy_protocol import client_protocol
 from app.services import router as router_module
 from app.services.agent_transport import AgentStream, AgentStreamError
@@ -169,7 +169,7 @@ async def test_bound_agent_gemini_tail_gates_messages_success(db_session, monkey
 
     manager = Manager()
     monkeypatch.setattr(router_module, 'get_agent_manager', lambda: manager)
-    monkeypatch.setattr(routes, 'get_agent_manager', lambda: manager)
+    monkeypatch.setattr(proxy_agent_handler, 'get_agent_manager', lambda: manager)
 
     def deny_direct(_):
         pytest.fail('bound Agent must not be bypassed')

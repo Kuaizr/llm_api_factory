@@ -5,7 +5,9 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from app.api.v1 import routes as routes_module
+from app.api.v1 import route_helpers
+from app.api.v1.route_modules import health_handlers
+from app.api.v1.routes import router as v1_router
 from app.core.config import Settings
 from app.db.session import get_session
 from app.services.circuit_breaker import CircuitBreaker
@@ -83,11 +85,11 @@ async def test_health_status_endpoint_returns_probe_and_circuit(monkeypatch: pyt
     async def fake_get_redis():
         return redis
 
-    monkeypatch.setattr(routes_module, "get_settings", lambda: settings)
-    monkeypatch.setattr(routes_module, "get_redis", fake_get_redis)
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(health_handlers, "get_redis", fake_get_redis)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
 
     transport = httpx.ASGITransport(app=app)

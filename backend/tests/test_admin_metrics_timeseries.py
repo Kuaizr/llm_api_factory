@@ -5,7 +5,8 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from app.api.v1 import routes as routes_module
+from app.api.v1 import route_helpers
+from app.api.v1.routes import router as v1_router
 from app.core.config import Settings
 from app.db.session import get_session
 
@@ -63,10 +64,10 @@ async def test_metrics_timeseries_endpoint(monkeypatch: pytest.MonkeyPatch) -> N
     async def override_session():
         yield session
 
-    monkeypatch.setattr(routes_module, "get_settings", lambda: settings)
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
 
     transport = httpx.ASGITransport(app=app)

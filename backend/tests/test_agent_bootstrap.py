@@ -7,7 +7,9 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from app.api.v1 import routes as routes_module
+from app.api.v1 import route_helpers
+from app.api.v1.route_modules import agent_handlers
+from app.api.v1.routes import router as v1_router
 from app.core.config import Settings
 from app.db.session import get_session
 
@@ -46,13 +48,14 @@ async def test_agent_bootstrap_returns_command(monkeypatch: pytest.MonkeyPatch) 
             last_seen_at=None,
         )
 
-    monkeypatch.setattr(routes_module, "get_settings", lambda: settings)
-    monkeypatch.setattr(routes_module, "issue_agent_token", lambda: "agent-token")
-    monkeypatch.setattr(routes_module, "hash_agent_token", lambda _token: "hash")
-    monkeypatch.setattr(routes_module, "upsert_agent", fake_upsert_agent)
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(agent_handlers, "get_settings", lambda: settings)
+    monkeypatch.setattr(agent_handlers, "issue_agent_token", lambda: "agent-token")
+    monkeypatch.setattr(agent_handlers, "hash_agent_token", lambda _token: "hash")
+    monkeypatch.setattr(agent_handlers, "upsert_agent", fake_upsert_agent)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
 
     transport = httpx.ASGITransport(app=app)
@@ -92,13 +95,14 @@ async def test_agent_bootstrap_falls_back_to_local_script(
             last_seen_at=None,
         )
 
-    monkeypatch.setattr(routes_module, "get_settings", lambda: settings)
-    monkeypatch.setattr(routes_module, "issue_agent_token", lambda: "agent-token")
-    monkeypatch.setattr(routes_module, "hash_agent_token", lambda _token: "hash")
-    monkeypatch.setattr(routes_module, "upsert_agent", fake_upsert_agent)
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(agent_handlers, "get_settings", lambda: settings)
+    monkeypatch.setattr(agent_handlers, "issue_agent_token", lambda: "agent-token")
+    monkeypatch.setattr(agent_handlers, "hash_agent_token", lambda _token: "hash")
+    monkeypatch.setattr(agent_handlers, "upsert_agent", fake_upsert_agent)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
 
     transport = httpx.ASGITransport(app=app)
@@ -142,13 +146,14 @@ async def test_agent_bootstrap_uses_public_base_and_repo_ref(
             last_seen_at=None,
         )
 
-    monkeypatch.setattr(routes_module, "get_settings", lambda: settings)
-    monkeypatch.setattr(routes_module, "issue_agent_token", lambda: "agent-token")
-    monkeypatch.setattr(routes_module, "hash_agent_token", lambda _token: "hash")
-    monkeypatch.setattr(routes_module, "upsert_agent", fake_upsert_agent)
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(agent_handlers, "get_settings", lambda: settings)
+    monkeypatch.setattr(agent_handlers, "issue_agent_token", lambda: "agent-token")
+    monkeypatch.setattr(agent_handlers, "hash_agent_token", lambda _token: "hash")
+    monkeypatch.setattr(agent_handlers, "upsert_agent", fake_upsert_agent)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
 
     transport = httpx.ASGITransport(app=app)

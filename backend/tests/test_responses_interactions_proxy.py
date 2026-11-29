@@ -4,7 +4,7 @@ import json
 import httpx
 import pytest
 
-from app.api.v1 import routes
+from app.api.v1.route_modules import proxy_agent_handler
 from app.api.v1.route_modules.proxy_protocol import _ADAPTERS
 from app.core.config import Settings
 from app.services import router as router_module
@@ -156,7 +156,7 @@ async def test_responses_adapter_uses_bound_agent_and_clean_eof(db_session, monk
 
     manager = Manager()
     monkeypatch.setattr(router_module, 'get_agent_manager', lambda: manager)
-    monkeypatch.setattr(routes, 'get_agent_manager', lambda: manager)
+    monkeypatch.setattr(proxy_agent_handler, 'get_agent_manager', lambda: manager)
     def deny(_):
         pytest.fail('bound Agent must not be bypassed')
 

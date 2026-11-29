@@ -46,13 +46,19 @@ def resolve_model_alias(
 def extract_requested_rule_group(
     request: Request,
     payload: dict[str, object],
-) -> str:
-    payload_rule_group = payload.get("rule_group")
-    if payload_rule_group is None:
-        payload_rule_group = payload.get("rules")
-    if not isinstance(payload_rule_group, str) or not payload_rule_group:
-        payload_rule_group = request.headers.get("X-Rule-Group", "default")
-    return str(payload_rule_group or "default").strip() or "default"
+) -> str | None:
+    headers = request.headers.getlist("X-Rule-Group")
+    if headers:
+        if len(headers) != 1 or not headers[0].strip():
+            raise HTTPException(status_code=400, detail="Invalid X-Rule-Group header")
+        return headers[0].strip()
+
+    # Compatibility for clients that still select a group in the body.
+    for field in ("rule_group", "rules"):
+        value = payload.get(field)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
 
 
 def prepare_upstream_payload_and_body(

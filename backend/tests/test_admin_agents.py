@@ -7,7 +7,9 @@ from fastapi import FastAPI
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.api.v1 import routes as routes_module
+from app.api.v1 import route_helpers
+from app.api.v1.route_modules import agent_handlers
+from app.api.v1.routes import router as v1_router
 from app.core.config import Settings
 from app.db.base import Base
 from app.db.models import Agent
@@ -56,11 +58,12 @@ async def test_admin_agents_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
     async def fake_list_agents(_session):
         return agents
 
-    monkeypatch.setattr(routes_module, "get_settings", lambda: settings)
-    monkeypatch.setattr(routes_module, "list_agents", fake_list_agents)
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(agent_handlers, "get_settings", lambda: settings)
+    monkeypatch.setattr(agent_handlers, "list_agents", fake_list_agents)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
 
     transport = httpx.ASGITransport(app=app)
@@ -93,10 +96,14 @@ async def test_admin_agent_drain_survives_heartbeat(
     async def override_session():
         yield session
 
-    monkeypatch.setattr(routes_module, "get_settings", lambda: Settings(master_auth_token="token", admin_legacy_master_bearer_enabled=True))
+    settings = Settings(
+        master_auth_token="token", admin_legacy_master_bearer_enabled=True,
+    )
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(agent_handlers, "get_settings", lambda: settings)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
 
     transport = httpx.ASGITransport(app=app)
@@ -169,15 +176,15 @@ async def test_admin_delete_agent_shutdowns_and_rejects_old_heartbeat(
     async def override_session():
         yield session
 
-    monkeypatch.setattr(
-        routes_module,
-        "get_settings",
-        lambda: Settings(master_auth_token="token", admin_legacy_master_bearer_enabled=True),
+    settings = Settings(
+        master_auth_token="token", admin_legacy_master_bearer_enabled=True,
     )
-    monkeypatch.setattr(routes_module, "get_agent_manager", lambda: manager)
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(agent_handlers, "get_settings", lambda: settings)
+    monkeypatch.setattr(agent_handlers, "get_agent_manager", lambda: manager)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
 
     transport = httpx.ASGITransport(app=app)

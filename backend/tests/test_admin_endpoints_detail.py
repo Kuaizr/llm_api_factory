@@ -7,7 +7,9 @@ from fastapi import FastAPI
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.api.v1 import routes as routes_module
+from app.api.v1 import route_helpers, route_proxy_helpers
+from app.api.v1.route_modules import admin_handlers
+from app.api.v1.routes import router as v1_router
 from app.core.config import Settings
 from app.core.redis import MemoryRedis
 from app.db.base import Base
@@ -64,7 +66,8 @@ async def test_admin_endpoints_detail_includes_keys(monkeypatch: pytest.MonkeyPa
         yield session
 
     settings = Settings(master_auth_token="token", admin_legacy_master_bearer_enabled=True)
-    monkeypatch.setattr(routes_module, "get_settings", lambda: settings)
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(admin_handlers, "get_settings", lambda: settings)
 
     redis = MemoryRedis()
     probe_store = HealthProbeStore(redis)
@@ -97,10 +100,10 @@ async def test_admin_endpoints_detail_includes_keys(monkeypatch: pytest.MonkeyPa
     async def override_redis():
         return redis
 
-    monkeypatch.setattr(routes_module, "get_redis", override_redis)
+    monkeypatch.setattr(admin_handlers, "get_redis", override_redis)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
 
     transport = httpx.ASGITransport(app=app)
@@ -138,10 +141,11 @@ async def test_admin_endpoint_accepts_disable_probe_interval(
         yield session
 
     settings = Settings(master_auth_token="token", admin_legacy_master_bearer_enabled=True)
-    monkeypatch.setattr(routes_module, "get_settings", lambda: settings)
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(admin_handlers, "get_settings", lambda: settings)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
 
     transport = httpx.ASGITransport(app=app)
@@ -180,10 +184,11 @@ async def test_admin_standard_endpoint_clears_custom_only_fields(
         yield session
 
     settings = Settings(master_auth_token="token", admin_legacy_master_bearer_enabled=True)
-    monkeypatch.setattr(routes_module, "get_settings", lambda: settings)
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(admin_handlers, "get_settings", lambda: settings)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
 
     transport = httpx.ASGITransport(app=app)
@@ -256,10 +261,11 @@ async def test_admin_endpoint_update_clears_agent_when_agent_node_is_empty(
         yield session
 
     settings = Settings(master_auth_token="token", admin_legacy_master_bearer_enabled=True)
-    monkeypatch.setattr(routes_module, "get_settings", lambda: settings)
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(admin_handlers, "get_settings", lambda: settings)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
 
     transport = httpx.ASGITransport(app=app)
@@ -324,12 +330,13 @@ async def test_manual_probe_records_success_status(monkeypatch: pytest.MonkeyPat
     async def override_http_client() -> httpx.AsyncClient:
         return upstream_client
 
-    monkeypatch.setattr(routes_module, "get_settings", lambda: settings)
-    monkeypatch.setattr(routes_module, "get_redis", override_redis)
-    monkeypatch.setattr(routes_module, "get_http_client", override_http_client)
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(admin_handlers, "get_settings", lambda: settings)
+    monkeypatch.setattr(admin_handlers, "get_redis", override_redis)
+    monkeypatch.setattr(admin_handlers, "get_http_client", override_http_client)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
 
     transport = httpx.ASGITransport(app=app)
@@ -421,12 +428,13 @@ async def test_manual_probe_unions_models_from_all_active_keys(
     async def override_http_client() -> httpx.AsyncClient:
         return upstream_client
 
-    monkeypatch.setattr(routes_module, "get_settings", lambda: settings)
-    monkeypatch.setattr(routes_module, "get_redis", override_redis)
-    monkeypatch.setattr(routes_module, "get_http_client", override_http_client)
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(admin_handlers, "get_settings", lambda: settings)
+    monkeypatch.setattr(admin_handlers, "get_redis", override_redis)
+    monkeypatch.setattr(admin_handlers, "get_http_client", override_http_client)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -516,12 +524,13 @@ async def test_manual_probe_sync_overwrites_auto_keeps_manual(
     async def override_http_client() -> httpx.AsyncClient:
         return upstream_client
 
-    monkeypatch.setattr(routes_module, "get_settings", lambda: settings)
-    monkeypatch.setattr(routes_module, "get_redis", override_redis)
-    monkeypatch.setattr(routes_module, "get_http_client", override_http_client)
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(admin_handlers, "get_settings", lambda: settings)
+    monkeypatch.setattr(admin_handlers, "get_redis", override_redis)
+    monkeypatch.setattr(admin_handlers, "get_http_client", override_http_client)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
 
     transport = httpx.ASGITransport(app=app)
@@ -599,12 +608,13 @@ async def test_manual_probe_records_failure_status(monkeypatch: pytest.MonkeyPat
     async def override_http_client() -> httpx.AsyncClient:
         return upstream_client
 
-    monkeypatch.setattr(routes_module, "get_settings", lambda: settings)
-    monkeypatch.setattr(routes_module, "get_redis", override_redis)
-    monkeypatch.setattr(routes_module, "get_http_client", override_http_client)
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(admin_handlers, "get_settings", lambda: settings)
+    monkeypatch.setattr(admin_handlers, "get_redis", override_redis)
+    monkeypatch.setattr(admin_handlers, "get_http_client", override_http_client)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
 
     transport = httpx.ASGITransport(app=app)
@@ -679,12 +689,13 @@ async def test_manual_probe_records_request_exception(
     async def override_http_client() -> httpx.AsyncClient:
         return upstream_client
 
-    monkeypatch.setattr(routes_module, "get_settings", lambda: settings)
-    monkeypatch.setattr(routes_module, "get_redis", override_redis)
-    monkeypatch.setattr(routes_module, "get_http_client", override_http_client)
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(admin_handlers, "get_settings", lambda: settings)
+    monkeypatch.setattr(admin_handlers, "get_redis", override_redis)
+    monkeypatch.setattr(admin_handlers, "get_http_client", override_http_client)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
 
     transport = httpx.ASGITransport(app=app)
@@ -772,12 +783,13 @@ async def test_manual_probe_anthropic_uses_messages(monkeypatch: pytest.MonkeyPa
     async def override_http_client() -> httpx.AsyncClient:
         return upstream_client
 
-    monkeypatch.setattr(routes_module, "get_settings", lambda: settings)
-    monkeypatch.setattr(routes_module, "get_redis", override_redis)
-    monkeypatch.setattr(routes_module, "get_http_client", override_http_client)
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(admin_handlers, "get_settings", lambda: settings)
+    monkeypatch.setattr(admin_handlers, "get_redis", override_redis)
+    monkeypatch.setattr(admin_handlers, "get_http_client", override_http_client)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
 
     transport = httpx.ASGITransport(app=app)
@@ -863,11 +875,15 @@ async def test_api_key_direct_test_uses_selected_key(
     async def override_http_client() -> httpx.AsyncClient:
         return upstream_client
 
-    monkeypatch.setattr(routes_module, "get_settings", lambda: Settings(master_auth_token="token", admin_legacy_master_bearer_enabled=True))
-    monkeypatch.setattr(routes_module, "get_http_client", override_http_client)
+    settings = Settings(
+        master_auth_token="token", admin_legacy_master_bearer_enabled=True,
+    )
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(admin_handlers, "get_settings", lambda: settings)
+    monkeypatch.setattr(admin_handlers, "get_http_client", override_http_client)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
 
     transport = httpx.ASGITransport(app=app)
@@ -954,16 +970,16 @@ async def test_api_key_test_uses_agent_for_agent_endpoint(
     async def override_http_client() -> httpx.AsyncClient:
         return upstream_client
 
-    monkeypatch.setattr(
-        routes_module,
-        "get_settings",
-        lambda: Settings(master_auth_token="token", admin_legacy_master_bearer_enabled=True),
+    settings = Settings(
+        master_auth_token="token", admin_legacy_master_bearer_enabled=True,
     )
-    monkeypatch.setattr(routes_module, "get_http_client", override_http_client)
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(admin_handlers, "get_settings", lambda: settings)
+    monkeypatch.setattr(admin_handlers, "get_http_client", override_http_client)
     monkeypatch.setattr(endpoint_transport, "get_agent_manager", lambda: agent_manager)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
 
     transport = httpx.ASGITransport(app=app)
@@ -1035,11 +1051,13 @@ async def test_api_key_create_encrypts_storage_and_direct_test_decrypts(
         master_auth_token="token",
         admin_legacy_master_bearer_enabled=True,
     )
-    monkeypatch.setattr(routes_module, "get_settings", lambda: settings)
-    monkeypatch.setattr(routes_module, "get_http_client", override_http_client)
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(admin_handlers, "get_settings", lambda: settings)
+    monkeypatch.setattr(route_proxy_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(admin_handlers, "get_http_client", override_http_client)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
 
     transport = httpx.ASGITransport(app=app)
@@ -1086,11 +1104,16 @@ async def test_admin_endpoint_oauth_secret_is_encrypted_and_masked(
     async def override_session():
         yield session
 
+    async def override_redis():
+        return MemoryRedis()
+
     settings = Settings(master_auth_token="token", admin_legacy_master_bearer_enabled=True)
-    monkeypatch.setattr(routes_module, "get_settings", lambda: settings)
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(admin_handlers, "get_settings", lambda: settings)
+    monkeypatch.setattr(admin_handlers, "get_redis", override_redis)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
 
     transport = httpx.ASGITransport(app=app)
@@ -1221,10 +1244,11 @@ async def test_api_key_delete_removes_related_request_logs(
         yield session
 
     settings = Settings(master_auth_token="token", admin_legacy_master_bearer_enabled=True)
-    monkeypatch.setattr(routes_module, "get_settings", lambda: settings)
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(admin_handlers, "get_settings", lambda: settings)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
 
     transport = httpx.ASGITransport(app=app)
@@ -1403,11 +1427,15 @@ async def test_api_key_direct_test_supports_request_templates(
     async def override_http_client() -> httpx.AsyncClient:
         return upstream_client
 
-    monkeypatch.setattr(routes_module, "get_settings", lambda: Settings(master_auth_token="token", admin_legacy_master_bearer_enabled=True))
-    monkeypatch.setattr(routes_module, "get_http_client", override_http_client)
+    settings = Settings(
+        master_auth_token="token", admin_legacy_master_bearer_enabled=True,
+    )
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(admin_handlers, "get_settings", lambda: settings)
+    monkeypatch.setattr(admin_handlers, "get_http_client", override_http_client)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
 
     transport = httpx.ASGITransport(app=app)
@@ -1488,18 +1516,16 @@ async def test_api_key_direct_test_defaults_anthropic_to_claude_code_and_strips_
     async def override_http_client() -> httpx.AsyncClient:
         return upstream_client
 
-    monkeypatch.setattr(
-        routes_module,
-        "get_settings",
-        lambda: Settings(
-            master_auth_token="token",
-            admin_legacy_master_bearer_enabled=True,
-        ),
+    settings = Settings(
+        master_auth_token="token",
+        admin_legacy_master_bearer_enabled=True,
     )
-    monkeypatch.setattr(routes_module, "get_http_client", override_http_client)
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(admin_handlers, "get_settings", lambda: settings)
+    monkeypatch.setattr(admin_handlers, "get_http_client", override_http_client)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
 
     transport = httpx.ASGITransport(app=app)
@@ -1585,10 +1611,14 @@ async def test_request_attempt_logs_endpoint_filters_by_request_id(
     async def override_session():
         yield session
 
-    monkeypatch.setattr(routes_module, "get_settings", lambda: Settings(master_auth_token="token", admin_legacy_master_bearer_enabled=True))
+    settings = Settings(
+        master_auth_token="token", admin_legacy_master_bearer_enabled=True,
+    )
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(admin_handlers, "get_settings", lambda: settings)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
 
     transport = httpx.ASGITransport(app=app)

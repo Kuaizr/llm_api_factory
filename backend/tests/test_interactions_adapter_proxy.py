@@ -4,7 +4,7 @@ import json
 import httpx
 import pytest
 
-from app.api.v1 import routes
+from app.api.v1.route_modules import proxy_agent_handler
 from app.api.v1.route_modules.proxy_protocol import client_protocol
 from starlette.requests import Request
 from app.services import router as router_module
@@ -193,7 +193,7 @@ async def test_chat_stream_to_interactions_over_bound_agent(db_session, monkeypa
 
     manager = Manager()
     monkeypatch.setattr(router_module, 'get_agent_manager', lambda: manager)
-    monkeypatch.setattr(routes, 'get_agent_manager', lambda: manager)
+    monkeypatch.setattr(proxy_agent_handler, 'get_agent_manager', lambda: manager)
     async with httpx.AsyncClient(transport=httpx.MockTransport(deny_direct)) as upstream_client:
         app, _, records = await setup_proxy(monkeypatch, db_session, 'chat->interactions', upstream_client, via_agent=True)
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://factory') as client:

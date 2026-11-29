@@ -4,10 +4,20 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from app.api.v1 import routes as routes_module
+from app.api.v1 import route_helpers, route_proxy_helpers
+from app.api.v1.route_modules import (
+    proxy_agent_handler,
+    proxy_agent_streams,
+    proxy_attempts,
+    proxy_core,
+    proxy_direct_handler,
+    proxy_models,
+    proxy_trace,
+)
+from app.api.v1.routes import router as v1_router
 from app.core.config import Settings
 from app.db.session import get_session
-from app.services.router import RouteCandidate
+from app.services.router import ModelRouter, RouteCandidate
 from conftest import TestMemoryRedis as MemoryRedis
 
 
@@ -109,20 +119,28 @@ def build_proxy_app(
     async def fake_write_request_attempt_log(metrics):  # noqa: ANN001
         recorded.setdefault("attempts", []).append(metrics)
 
-    monkeypatch.setattr(routes_module, "get_settings", lambda: settings)
-    monkeypatch.setattr(routes_module, "get_redis", fake_get_redis)
-    monkeypatch.setattr(routes_module, "get_notifier", lambda: None)
-    monkeypatch.setattr(routes_module.ModelRouter, "get_candidates", fake_get_candidates)
-    monkeypatch.setattr(routes_module, "get_http_client", fake_get_http_client)
-    monkeypatch.setattr(routes_module, "write_request_log", fake_write_request_log)
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(route_proxy_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(proxy_trace, "get_settings", lambda: settings)
+    monkeypatch.setattr(proxy_core, "get_redis", fake_get_redis)
+    monkeypatch.setattr(proxy_models, "get_redis", fake_get_redis)
+    monkeypatch.setattr(proxy_core, "get_notifier", lambda: None)
+    monkeypatch.setattr(proxy_models, "get_notifier", lambda: None)
+    monkeypatch.setattr(ModelRouter, "get_candidates", fake_get_candidates)
+    monkeypatch.setattr(proxy_core, "get_http_client", fake_get_http_client)
+    monkeypatch.setattr(proxy_models, "get_http_client", fake_get_http_client)
+    monkeypatch.setattr(proxy_agent_handler, "write_request_log", fake_write_request_log)
+    monkeypatch.setattr(proxy_agent_streams, "write_request_log", fake_write_request_log)
+    monkeypatch.setattr(proxy_direct_handler, "write_request_log", fake_write_request_log)
+    monkeypatch.setattr(route_proxy_helpers, "write_request_log", fake_write_request_log)
     monkeypatch.setattr(
-        routes_module, "write_request_attempt_log", fake_write_request_attempt_log
+        proxy_attempts, "write_request_attempt_log", fake_write_request_attempt_log
     )
     recorded["redis"] = redis
     if agent_manager is not None:
-        monkeypatch.setattr(routes_module, "get_agent_manager", lambda: agent_manager)
+        monkeypatch.setattr(proxy_agent_handler, "get_agent_manager", lambda: agent_manager)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
     return app

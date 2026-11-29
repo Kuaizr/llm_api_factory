@@ -7,7 +7,15 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from app.api.v1 import routes
+from app.api.v1 import route_proxy_helpers
+from app.api.v1.route_modules import (
+    proxy_agent_handler,
+    proxy_agent_streams,
+    proxy_attempts,
+    proxy_core,
+    proxy_direct_handler,
+)
+from app.api.v1.routes import router as v1_router
 from app.core.config import Settings
 from app.db.models import Agent, APIKey, Endpoint, FactoryAccessKey, ModelMap, RoutingRule
 from app.db.session import get_session
@@ -70,13 +78,16 @@ async def setup_proxy(monkeypatch, db, direction, transport, *, via_agent=False,
     async def log_attempt(attempt):
         records.attempts.append(attempt)
 
-    monkeypatch.setattr(routes, "get_redis", get_redis)
-    monkeypatch.setattr(routes, "get_http_client", get_client)
-    monkeypatch.setattr(routes, "get_notifier", lambda: None)
-    monkeypatch.setattr(routes, "write_request_log", log_metrics)
-    monkeypatch.setattr(routes, "write_request_attempt_log", log_attempt)
+    monkeypatch.setattr(proxy_core, "get_redis", get_redis)
+    monkeypatch.setattr(proxy_core, "get_http_client", get_client)
+    monkeypatch.setattr(proxy_core, "get_notifier", lambda: None)
+    monkeypatch.setattr(proxy_agent_handler, "write_request_log", log_metrics)
+    monkeypatch.setattr(proxy_agent_streams, "write_request_log", log_metrics)
+    monkeypatch.setattr(proxy_direct_handler, "write_request_log", log_metrics)
+    monkeypatch.setattr(route_proxy_helpers, "write_request_log", log_metrics)
+    monkeypatch.setattr(proxy_attempts, "write_request_attempt_log", log_attempt)
     app = FastAPI()
-    app.include_router(routes.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
     return app, redis, records
 
@@ -191,7 +202,7 @@ async def test_chat_messages_buffered_via_bound_agent(db_session, monkeypatch):
 
     manager = Manager()
     monkeypatch.setattr(router_module, "get_agent_manager", lambda: manager)
-    monkeypatch.setattr(routes, "get_agent_manager", lambda: manager)
+    monkeypatch.setattr(proxy_agent_handler, "get_agent_manager", lambda: manager)
     async with httpx.AsyncClient(transport=httpx.MockTransport(direct_forbidden)) as upstream_client:
         app, _, _ = await setup_proxy(monkeypatch, db_session, "chat->message", upstream_client, via_agent=True)
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://factory") as client:
@@ -287,7 +298,7 @@ async def test_chat_messages_stream_over_agent(db_session, monkeypatch, include_
 
     manager = Manager()
     monkeypatch.setattr(router_module, "get_agent_manager", lambda: manager)
-    monkeypatch.setattr(routes, "get_agent_manager", lambda: manager)
+    monkeypatch.setattr(proxy_agent_handler, "get_agent_manager", lambda: manager)
     async with httpx.AsyncClient(transport=httpx.MockTransport(no_direct)) as upstream_client:
         app, _, records = await setup_proxy(monkeypatch, db_session, "chat->message", upstream_client, via_agent=True)
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://factory") as client:
@@ -416,7 +427,7 @@ async def test_responses_stream_target_over_agent(db_session, monkeypatch):
 
     manager = Manager()
     monkeypatch.setattr(router_module, 'get_agent_manager', lambda: manager)
-    monkeypatch.setattr(routes, 'get_agent_manager', lambda: manager)
+    monkeypatch.setattr(proxy_agent_handler, 'get_agent_manager', lambda: manager)
     async with httpx.AsyncClient(transport=httpx.MockTransport(deny_http)) as upstream_client:
         app, _, records = await setup_proxy(monkeypatch, db_session, 'chat->responses', upstream_client,
                                             via_agent=True)

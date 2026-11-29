@@ -9,8 +9,9 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.api.v1 import routes as routes_module
-from app.api.v1.route_modules import proxy_direct_handler
+from app.api.v1 import route_helpers
+from app.api.v1.route_modules import admin_handlers, proxy_direct_handler
+from app.api.v1.routes import router as v1_router
 from app.core.config import Settings
 from app.db.base import Base
 from app.db.models import APIKey, Endpoint
@@ -140,17 +141,15 @@ async def test_codex_manual_probe_unions_models_from_every_auth(
     async def override_redis():
         return redis
 
-    monkeypatch.setattr(
-        routes_module,
-        "get_settings",
-        lambda: Settings(
-            master_auth_token="token", admin_legacy_master_bearer_enabled=True
-        ),
+    settings = Settings(
+        master_auth_token="token", admin_legacy_master_bearer_enabled=True,
     )
-    monkeypatch.setattr(routes_module, "get_http_client", override_http_client)
-    monkeypatch.setattr(routes_module, "get_redis", override_redis)
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(admin_handlers, "get_settings", lambda: settings)
+    monkeypatch.setattr(admin_handlers, "get_http_client", override_http_client)
+    monkeypatch.setattr(admin_handlers, "get_redis", override_redis)
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
 
     transport = httpx.ASGITransport(app=app)

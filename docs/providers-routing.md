@@ -53,11 +53,11 @@ Authorization: Bearer fk-...
 
 Factory key 绑定它允许访问的规则组。路由时有三个概念：
 
-- `requested_group`：下游声明的组，可能来自 body/header，也可能为空。
-- `allowed_groups`：Factory key 允许访问的组。
-- `effective_group`：最终真正生效的组。
+- `requested_group`：请求显式指定的组。新客户端用 `X-Rule-Group`，优先于兼容的 body `rule_group` / `rules` 字段。
+- `allowed_groups`：Factory Key 允许访问的组。
+- `effective_group`：鉴权后实际用于查找代理规则的组。
 
-系统只信 `effective_group`。下游不能通过传 header 或 body 字段越权访问未绑定规则组。
+未指定时，选择 Key 允许的 `default`，否则选择 Key 绑定的第一组。显式指定但 Key 无权访问、或指定组没有可用路由时，返回 `404 No available API keys`，不会改用另一组。组内的主备候选仍可按路由规则回退。旧客户端可暂时保留 body 字段；如同时使用请求头，实际选组以请求头为准。
 
 ## 顺序主备策略
 

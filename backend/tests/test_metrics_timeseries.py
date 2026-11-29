@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from app.api.v1 import routes as routes_module
+from app.api.v1 import route_helpers
 
 
 @dataclass
@@ -40,7 +40,7 @@ def test_build_metric_buckets_aggregates_logs() -> None:
         ),
     ]
 
-    buckets = routes_module.build_metric_buckets(logs, start, end, bucket_minutes=60)
+    buckets = route_helpers.build_metric_buckets(logs, start, end, bucket_minutes=60)
 
     assert len(buckets) == 3
     assert buckets[0].request_count == 2

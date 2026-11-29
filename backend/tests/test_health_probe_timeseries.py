@@ -4,7 +4,9 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from app.api.v1 import routes as routes_module
+from app.api.v1 import route_helpers
+from app.api.v1.route_modules import health_handlers
+from app.api.v1.routes import router as v1_router
 from app.core.config import Settings
 from app.db.session import get_session
 from app.services.health_monitor import HealthProbeResult, HealthProbeStore
@@ -126,11 +128,12 @@ async def test_admin_health_probe_timeseries(monkeypatch: pytest.MonkeyPatch) ->
         health_probe_series_max_entries=10,
     )
 
-    monkeypatch.setattr(routes_module, "get_settings", lambda: settings)
-    monkeypatch.setattr(routes_module, "get_redis", fake_get_redis)
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(health_handlers, "get_settings", lambda: settings)
+    monkeypatch.setattr(health_handlers, "get_redis", fake_get_redis)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
 
     since = (now - timedelta(hours=2)).isoformat()
@@ -151,11 +154,11 @@ async def test_admin_health_probe_timeseries(monkeypatch: pytest.MonkeyPatch) ->
         for item in payload
     }
 
-    success_bucket_key = routes_module._floor_bucket(
-        routes_module._normalize_datetime(results[0].checked_at), 3600
+    success_bucket_key = route_helpers._floor_bucket(
+        route_helpers._normalize_datetime(results[0].checked_at), 3600
     )
-    error_bucket_key = routes_module._floor_bucket(
-        routes_module._normalize_datetime(results[2].checked_at), 3600
+    error_bucket_key = route_helpers._floor_bucket(
+        route_helpers._normalize_datetime(results[2].checked_at), 3600
     )
 
     success_bucket = buckets[success_bucket_key]

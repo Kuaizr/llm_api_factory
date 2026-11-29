@@ -6,7 +6,9 @@ from fastapi import FastAPI
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.api.v1 import routes as routes_module
+from app.api.v1 import route_helpers
+from app.api.v1.route_modules import health_handlers
+from app.api.v1.routes import router as v1_router
 from app.core.config import Settings
 from app.db.base import Base
 from app.db.models import AuditLog
@@ -33,11 +35,11 @@ async def test_admin_alert_routes_update_and_list(monkeypatch: pytest.MonkeyPatc
 
     settings = Settings(master_auth_token="token", admin_legacy_master_bearer_enabled=True)
 
-    monkeypatch.setattr(routes_module, "get_settings", lambda: settings)
-    monkeypatch.setattr(routes_module, "get_redis", fake_get_redis)
+    monkeypatch.setattr(route_helpers, "get_settings", lambda: settings)
+    monkeypatch.setattr(health_handlers, "get_redis", fake_get_redis)
 
     app = FastAPI()
-    app.include_router(routes_module.router)
+    app.include_router(v1_router)
     app.dependency_overrides[get_session] = override_session
 
     transport = httpx.ASGITransport(app=app)
