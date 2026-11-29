@@ -13,7 +13,8 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from app.api.v1.route_modules.proxy_failures import parse_json_object_bytes
 from app.api.v1.route_modules.proxy_stream_state import AdapterStreamState
 from app.services.protocol_adapters import (
-    gemini_chat, gemini_stream, interactions_chat, interactions_stream, messages_chat, responses_chat,
+    gemini_chat, gemini_stream, interactions_chat, interactions_stream, messages_chat,
+    messages_responses, messages_responses_stream, responses_chat,
 )
 from app.services.protocol_adapters.messages_chat import UnsupportedProtocolFeature
 from app.services.protocol_adapters.responses_stream import translate_stream as translate_responses_stream
@@ -97,16 +98,28 @@ def translated_error(
     return JSONResponse(body, status_code=status, headers=headers, background=background)
 
 
+# A new rule direction needs an explicit codec pair; there is no default codec.
+_MESSAGES_RESPONSES = frozenset({"message", "responses"})
+_ADAPTERS = {
+    frozenset({"chat", "message"}): (messages_chat, translate_messages_stream),
+    frozenset({"chat", "responses"}): (responses_chat, translate_responses_stream),
+    frozenset({"chat", "gemini"}): (gemini_chat, gemini_stream.translate_stream),
+    frozenset({"chat", "interactions"}): (interactions_chat, interactions_stream.translate_stream),
+    _MESSAGES_RESPONSES: (messages_responses, messages_responses_stream.translate_stream),
+}
+_STRICT_STREAM_MIME = frozenset({
+    frozenset({"chat", "gemini"}),
+    frozenset({"chat", "interactions"}),
+    _MESSAGES_RESPONSES,
+})
+
+
 def payload_adapter(source: str, target: str):
-    if "interactions" in (source, target):
-        return interactions_chat
-    if "gemini" in (source, target):
-        return gemini_chat
-    return responses_chat if "responses" in (source, target) else messages_chat
+    return _ADAPTERS[frozenset({source, target})][0]
 
 
-def google_adapter_stream_content_type_mismatch(request: Request, target: str | None, headers) -> bool:
-    if not target or not {"gemini", "interactions"}.intersection((client_protocol(request), target)):
+def adapter_stream_content_type_mismatch(request: Request, target: str | None, headers) -> bool:
+    if frozenset({client_protocol(request), target}) not in _STRICT_STREAM_MIME:
         return False
     mime = next((value for key, value in headers.items() if key.lower() == "content-type"), "")
     return mime.partition(";")[0].strip().lower() != "text/event-stream"
@@ -140,17 +153,10 @@ def translate_proxy_response(
         # Both execution modes supply async generators which release their
         # upstream response in finally. Close them even when translation stops early.
         original = response.body_iterator
-        if "interactions" in (source, target):
-            translate_stream = interactions_stream.translate_stream
-        elif "gemini" in (source, target):
-            translate_stream = gemini_stream.translate_stream
-        else:
-            translate_stream = (
-                translate_responses_stream if "responses" in (source, target) else translate_messages_stream
-            )
-
+        pair = frozenset({source, target})
+        translate_stream = _ADAPTERS[pair][1]
         stream_options = {"request_echo": responses_request} if target == "responses" else {}
-        if source in {"gemini", "interactions"} and stream_state is not None:
+        if stream_state is not None and (source in {"gemini", "interactions"} or pair == _MESSAGES_RESPONSES):
             stream_options["on_native_usage"] = stream_state.record_native_usage
 
         async def stream():

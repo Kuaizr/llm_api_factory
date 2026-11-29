@@ -8,6 +8,8 @@
 - Stream：独立的开始、文本段、工具开始／参数增量／完成、用量、终态或错误。保持真正的增量输出；只在目标协议要求原子参数对象时缓冲，显式限额。不存在可以兼容“所有”方向的 finish reason；需要逐目标声明能力。
 - 迁移：用既有 Chat 配对的真实 SDK 和 wire fixture 保护输出，再实现 Messages↔Responses、Messages↔GenerateContent、Responses↔GenerateContent，最后增加与 Interactions 的配对。每一对默认关闭，至少覆盖请求／JSON／SSE、同名并行工具、截断与 late usage、无权限和原生回归。
 
+`Messages ↔ Responses` 是第一对采用这些中间类型的适配器。后续先扩展 Gemini JSON 和 SSE 的公共读写边界，使 Messages 和 Responses 各自复用；Gemini ID 缺失、只能原子提交工具参数和必须读到干净 EOF 的行为仍由 Gemini 适配层处理，不弱化为 Chat 语义。
+
 ## 跨请求续接（独立于无状态适配）
 
 先验证协议原生 `previous_response_id`、`previous_interaction_id` 的端点绑定和租户规则需求，不让客户端把上游 opaque ID 当作 Factory 可跨组访问的句柄。若实现，句柄须服务端生成且不可预测；按 Factory Key ID、有效规则 ID、端点 ID、上游凭据 ID、映射模型和协议共同绑定，并限制 TTL、尺寸和每租户数量。没有验证通过的成功／明确等待客户端工具终态，不创建可续接入口。候选切换和凭据轮换不允许偷偷在不同上游重放历史。设计须明确部署多实例一致性、删除、审计和禁用行为，以及对加密思考或原生签名等不可传输内容的拒绝。

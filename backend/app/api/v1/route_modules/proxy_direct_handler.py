@@ -19,7 +19,7 @@ from app.api.v1.route_modules.proxy_failures import (
     should_retry_same_candidate,
 )
 from app.api.v1.route_modules.proxy_protocol import (
-    can_translate_payload, client_protocol, google_adapter_stream_content_type_mismatch,
+    can_translate_payload, client_protocol, adapter_stream_content_type_mismatch,
 )
 from app.api.v1.route_modules.proxy_responses import raw_proxy_response_with_dump
 from app.api.v1.route_proxy_helpers import (
@@ -245,7 +245,7 @@ async def handle_direct_candidate(
                 attempt_order=attempt_order,
             )
 
-        if is_stream and google_adapter_stream_content_type_mismatch(
+        if is_stream and adapter_stream_content_type_mismatch(
             request, candidate.adapter_target_protocol, response.headers
         ):
             await response.aclose()

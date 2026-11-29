@@ -43,4 +43,12 @@
 - SSE 使用 Google Gen AI SDK 3.6.1 的 `interaction.created`、`step.*` 和 `interaction.completed` 事件。普通 `requires_action` 只有在确实包含已完成的函数调用时才转译为 Chat `tool_calls`。其他状态不会冒充成功。用官方 Python SDK 验证了类型化工具回放，用模拟 Agent 测试了反向和断流；未连接真实 Gemini 服务。
 - 后续路由配对和续接许可验证见 [配对计划](<protocol-adapter-pairs.md>)。
 
+## 实验：Anthropic Messages ↔ OpenAI Responses（无状态）
+
+- 在专用规则中设置 `"message->responses"`（暴露 `message`、目标 `openai`）或 `"responses->message"`（暴露 `response`、目标 `anthropic`）。只接管 `POST /anthropic/v1/messages` 和 `POST /openai/v1/responses`；Codex、OAuth、`/responses/compact`、检索、取消、count_tokens 均不经过此桥。两个方向直接转换，不经 Chat 请求或上游。
+- 支持常用文本、普通工具、完整对话重放、JSON 和 SSE。用 Anthropic 工具 ID ↔ Responses `call_id` 关联工具结果；Responses 输出项 ID 单独分配。Responses 目标设置 `store:false`，不是日志或零保留保证。Responses 未给上限时，Messages 目标带 `max_tokens:4096`。
+- `max_tokens` 与 `incomplete/max_output_tokens` 可互转；无法安全恢复的截断工具参数、推理签名、宿主工具、服务端续聊和非空请求 `stop_sequences` 拒绝转换。若上游 Messages 已正常因 `stop_sequence` 结束，只能映射成 Responses `completed`，不能携带厂商的停止序列字段。
+- Responses 客户端需为普通函数工具显式指定 `strict: true` 或 `strict: false`，因为 [OpenAI Responses 自动选择严格模式](https://developers.openai.com/api/reference/resources/responses/methods/create) 的规则无法无损转到 Anthropic。向 Anthropic 使用 `anthropic-version: 2023-06-01`。
+- 以 OpenAI Python SDK 3.60.0 和 Anthropic Python SDK 2.14.0 验证了两轮流式工具回放，包括交错的同名工具增量和逆序回传的结果；另用绑定 Agent 的夹具验证 token 截断、断流和错误媒体类型。验收使用模拟上游，未验证商业端点。
+
 设计参考：[Magpie 的请求和事件中间层（MIT）](https://github.com/yetone/magpie/blob/c295cd4809ec27a44429383c5810875edbb19b6d/internal/gateway/ir.go)。
