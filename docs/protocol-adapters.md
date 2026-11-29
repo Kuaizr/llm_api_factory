@@ -72,4 +72,10 @@
 - 两个方向都等待有效终态、通过原生用量校验并确认 EOF 才报告成功；不支持签名、后台任务、宿主工具、服务端续接和其他不可表示的字段。检索、取消、删除和其他资源仍使用原生路由。
 - 用 Google Gen AI 3.6.1 和 Anthropic 2.14.0 Python SDK 验证了两轮工具回放（包括同名并行）、类型化事件和用量；模拟 Agent 验证了无可映射终态、错误 MIME 和终态后断流。未连接商业上游。
 
+## 实验：OpenAI Responses ↔ Gemini Interactions（无状态）
+
+- 在独立规则设置 `"responses->interactions"`（暴露 `response`、目标 `gemini`）或 `"interactions->responses"`（暴露 `gemini`、目标 `openai`）。仅转换创建请求，不经 Chat。上游统一发送 `store:false`；检索、取消、删除及其它资源操作不经过此桥。
+- 支持文本、JSON/SSE 和普通并行函数调用；Responses `call_id` ↔ Interactions `step.id`，与 Responses 输出项 ID 独立。历史需完整回传。Interactions 的普通工具 `requires_action` 对应带工具的 Responses `completed`。无法等价表达的 `incomplete`、停止序列、严格工具约束和服务端续聊明确拒绝。
+- 两向流式均等待有效终态、经过校验的用量和干净 EOF。用 OpenAI 3.60.0 和 Google Gen AI 3.6.1 Python SDK 验证原生事件、交错工具和两轮回放；用模拟 Agent 验证晚到计数、错误 MIME 和终态后断流，未连接商业上游。
+
 设计参考：[Magpie 的请求和事件中间层（MIT）](https://github.com/yetone/magpie/blob/c295cd4809ec27a44429383c5810875edbb19b6d/internal/gateway/ir.go)。

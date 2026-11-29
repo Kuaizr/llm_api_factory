@@ -10,7 +10,7 @@
 
 `Messages ↔ Responses`、`Messages ↔ GenerateContent` 和 `Responses ↔ GenerateContent` 已采用这些中间类型。Gemini ID 缺失、只能原子提交工具参数和必须读到干净 EOF 的行为仍由 Gemini 适配层处理；Responses 交错块的合并不能改变原输出顺序。Responses 没有等价的停止序列请求选项，不能因为 Messages 支持就放宽这对转换。
 
-`Messages ↔ Interactions` 已提取 Interactions 原生的有序 `steps`／`step.*` 读写边界，剩余 `Responses ↔ Interactions`、`GenerateContent ↔ Interactions` 将复用。保留普通函数 `requires_action` 与正文 `completed` 的差别，不能把缺少可判定原因的 Interactions `incomplete` 转成 token 截断。服务端续接仍与这些无状态配对隔离。
+`Messages ↔ Interactions` 已提取 Interactions 原生的有序 `steps`／`step.*` 读写边界，`Responses ↔ Interactions` 已验证复用，最后一对 `GenerateContent ↔ Interactions` 将继续复用。保留普通函数 `requires_action` 与正文 `completed` 的差别，不能把缺少可判定原因的 Interactions `incomplete` 转成 token 截断。服务端续接仍与这些无状态配对隔离。
 
 ## 跨请求续接（独立于无状态适配）
 

@@ -20,6 +20,7 @@ from app.services.protocol_adapters import (
     messages_gemini, messages_gemini_stream, messages_interactions, messages_interactions_stream,
     messages_responses, messages_responses_stream,
     responses_chat, responses_gemini, responses_gemini_stream,
+    responses_interactions, responses_interactions_stream,
 )
 from app.services.protocol_adapters.messages_chat import UnsupportedProtocolFeature
 from app.services.protocol_adapters.responses_stream import translate_stream as translate_responses_stream
@@ -130,6 +131,10 @@ _ADAPTERS = {
     ),
     frozenset({"message", "responses"}): _Adapter(
         messages_responses, messages_responses_stream.translate_stream, native_usage_sources=frozenset({"message", "responses"}),
+    ),
+    frozenset({"responses", "interactions"}): _Adapter(
+        responses_interactions, responses_interactions_stream.translate_stream,
+        native_usage_sources=frozenset({"responses", "interactions"}),
     ),
     frozenset({"responses", "gemini"}): _Adapter(
         responses_gemini, responses_gemini_stream.translate_stream, native_usage_sources=frozenset({"responses", "gemini"}),
