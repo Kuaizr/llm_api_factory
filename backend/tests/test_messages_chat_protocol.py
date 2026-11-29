@@ -103,7 +103,8 @@ def test_chat_to_messages_round_trip_preserves_tools_and_history():
     assert round_trip["tool_choice"] == payload["tool_choice"]
     assert round_trip["parallel_tool_calls"] is False
     assert round_trip["tools"] == payload["tools"]
-    assert round_trip["max_tokens"] == 60
+    assert round_trip["max_completion_tokens"] == 60
+    assert "max_tokens" not in round_trip
     assert round_trip["stop"] == ["END"]
     assert [item["role"] for item in round_trip["messages"]] == ["system", "system", "user", "assistant", "tool", "tool", "user"]
     assert json.loads(round_trip["messages"][3]["tool_calls"][0]["function"]["arguments"]) == {"city": "杭州"}
@@ -121,7 +122,7 @@ def test_defaults_and_text_only():
         "model": "m", "messages": [{"role": "user", "content": [text("Hello")]}], "max_tokens": 4096,
     }
     assert convert_request(message_request(system="Be helpful"), "message", "chat", "m") == {
-        "model": "m", "messages": [{"role": "system", "content": "Be helpful"}, {"role": "user", "content": "Hello"}], "max_tokens": 50,
+        "model": "m", "messages": [{"role": "system", "content": "Be helpful"}, {"role": "user", "content": "Hello"}], "max_completion_tokens": 50,
     }
 
 

@@ -339,7 +339,8 @@ def convert_request(payload: dict, source: str, target: str, model: str) -> dict
             if metadata.get("user_id") is not None:
                 _string(metadata["user_id"], "metadata.user_id")
             # Client identifier has no generation semantics and must not cross providers.
-        result["max_tokens"] = _number(limit, "max_tokens", 1)
+        # Modern OpenAI Chat models reject the deprecated max_tokens field.
+        result["max_completion_tokens"] = _number(limit, "max_tokens", 1)
         result.update(_message_choice(payload.get("tool_choice")))
         result["messages"] = _message_history(messages, payload.get("system"))
         if result.get("stream"):

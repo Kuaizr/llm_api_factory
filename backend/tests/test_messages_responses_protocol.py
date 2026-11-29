@@ -88,6 +88,16 @@ def test_request_text_and_controls_both_directions_are_stateless():
     assert convert_request(response_request(), "responses", "message", "model-message")["max_tokens"] == 4096
 
 
+def test_messages_client_metadata_is_validated_but_not_forwarded():
+    payload = message_request(metadata={"user_id": "private-client-attribution"})
+    assert convert_request(payload, "message", "responses", "m") == convert_request(
+        message_request(), "message", "responses", "m"
+    )
+    for metadata in ({"user_id": 7}, {"unknown": "private-client-attribution"}):
+        with pytest.raises(UnsupportedProtocolFeature, match="metadata"):
+            convert_request(message_request(metadata=metadata), "message", "responses", "m")
+
+
 def test_requests_roundtrip_interleaved_text_parallel_calls_and_results():
     schema = {"type": "object", "properties": {"place": {"type": "string"}}, "required": ["place"], "additionalProperties": False}
     tools = [{"name": "lookup", "input_schema": schema, "description": "Forecast", "strict": True}]

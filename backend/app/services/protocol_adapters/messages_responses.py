@@ -344,7 +344,7 @@ def _responses_choice(value: Any) -> ToolChoice | None:
 
 
 _COMMON_REQUEST = ("model", "tools", "tool_choice", "stream", "temperature", "top_p")
-_MESSAGE_REQUEST = (*_COMMON_REQUEST, "messages", "max_tokens", "system", "stop_sequences")
+_MESSAGE_REQUEST = (*_COMMON_REQUEST, "messages", "max_tokens", "system", "stop_sequences", "metadata")
 _RESPONSES_REQUEST = (
     *_COMMON_REQUEST, "input", "instructions", "max_output_tokens", "parallel_tool_calls", "store",
     "background", "previous_response_id", "conversation",
@@ -354,6 +354,11 @@ _RESPONSES_REQUEST = (
 def _decode_request(payload: dict, from_message: bool) -> TurnRequest:
     payload = _object(payload, "request", *(_MESSAGE_REQUEST if from_message else _RESPONSES_REQUEST))
     if from_message:
+        if payload.get("metadata") is not None:
+            metadata = _object(payload["metadata"], "metadata", "user_id")
+            if metadata.get("user_id") is not None:
+                _string(metadata["user_id"], "metadata.user_id")
+            # This client attribution identifier has no generation semantics.
         turns = _message_history(payload.get("messages"))
         instructions = _message_text(payload["system"], "system") if payload.get("system") is not None else ()
         max_tokens = _number(payload.get("max_tokens"), "max_tokens", 1)
