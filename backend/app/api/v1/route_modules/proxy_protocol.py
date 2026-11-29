@@ -40,8 +40,10 @@ _CLIENT_PROTOCOLS = {
 }
 _RESPONSE_HEADERS = {"x-request-id", "x-trace-id", "retry-after"}
 _GEMINI_MODEL = r"[A-Za-z0-9_-][A-Za-z0-9_.-]*"
+# Inbound aliases follow the native alias parser. Only mapped outbound names
+# require the stricter _GEMINI_MODEL syntax used to build trusted URLs.
 _GEMINI_GENERATION = re.compile(
-    rf"/gemini/(?:v1|v1beta)/models/{_GEMINI_MODEL}:(generateContent|streamGenerateContent)"
+    r"/gemini/(?:v1|v1beta)/models/[^:?#]+:(generateContent|streamGenerateContent)"
 )
 
 

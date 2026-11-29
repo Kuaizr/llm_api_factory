@@ -2,10 +2,16 @@
 
 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages、Gemini GenerateContent 和 Gemini Interactions 共覆盖 10 个无状态配对、20 个转换方向。此功能默认关闭。标准代理及现有路由协议、Factory Key 权限、熔断、用量记录和 Agent 出口保持原有语义。实验仅接受生成请求，不修改 Agent 协议，不增加公网入口。
 
+## 验收与部署边界
+
+- [HTTP 矩阵测试](<../backend/tests/test_protocol_adapter_matrix.py>) 对每个方向分别验证 JSON 与 SSE，使用独立原生上游响应，检查路径、鉴权头隔离、SSE 终态和 JSON 用量。专项测试另覆盖 SDK 工具回放、Agent、原生资源与规则隔离。模拟通过不是供应商服务兼容认证。
+- 实验分支不部署到生产，也不要求任何更改来保留原有直通功能。若未来做商业上游验证，先在独立实例选一个方向、一个模型、一条专用规则和短期上游凭据；先测普通文本，再测 SSE、普通函数回放、取消／断流和不受支持字段。若厂商返回差异，保持该方向关闭，不通过关闭校验兼容。
+- 多轮工具使用完整明文历史。跨协议服务端续聊仍明确拒绝；[续接设计约束](<protocol-adapter-pairs.md#跨请求续接独立于无状态适配>)不是本次上线承诺。生产原生续聊功能不经适配器。
+
 ## 在独立测试实例启用
 
 1. 为每个方向建立一个非 `default` 试验规则组，创建只绑定该组的 Factory Key。为目标模型配置精确别名和模型映射，规则显式选中对应的上游 Key。
-2. 以 Anthropic Messages 为入口时，规则暴露格式选 `message`（及需要时的 `claude_code`），目标端点的 Provider 为 `openai`，且其 URL 支持 `/v1/chat/completions`。反方向暴露 `chat`，目标端点的 Provider 为 `anthropic`，且其 URL 支持 `/v1/messages`。使用端点正常的上游鉴权字段；绑定远程 Agent 的端点仍从该 Agent 出口访问。
+2. 以 Anthropic Messages 为入口时，规则暴露格式选 `message`（及需要时的 `claude_code`），目标端点的 Provider 为 `openai`，且其 URL 支持 `/v1/chat/completions`。反方向暴露 `chat`，目标端点的 Provider 为 `anthropic`，且其 URL 支持 `/v1/messages`。使用静态上游 Key 与端点的鉴权字段；配置了 OAuth 的端点不是适配候选。绑定远程 Agent 的端点仍从该 Agent 出口访问。
 3. 在测试服务的环境中启用指定规则 ID。下例假设实际创建的规则 ID 是 42、43：
 
    ```bash
@@ -27,7 +33,7 @@ OpenAI Chat Completions、OpenAI Responses、Anthropic Messages、Gemini Generat
 
 - 同样只为非默认、显式规则开启：`"responses->chat"` 使用 `response` 暴露，`"chat->responses"` 使用 `chat` 暴露。两者都只匹配普通 `openai` Provider，使用 `/openai/v1/responses` 或 `/openai/v1/chat/completions`。Codex、OAuth、`/responses/compact`、检索／取消与原生请求不经过此适配。
 - 支持文本、普通函数工具、JSON、SSE 及能映射的 token 截断。后续轮次须传完整历史与 `function_call_output`；关联依据是 `call_id`，不是响应 ID 或 `fc_` 输出项 ID。不支持 reasoning 项、`previous_response_id`、conversation、后台任务、宿主工具或媒体。为转译后的 OpenAI 请求设置 `store:false`，并不代表日志关闭或上游零保留。
-- OpenAI Python SDK 3.60.0 实测可读取转换的 Responses 流并完成第二轮回放（模拟模型上游），回传 SDK 对象时须用 `to_dict(exclude_none=True)` 去掉空的 SDK 辅助字段。反方向已用模拟 Agent 验证，真实 OpenAI Responses 上游尚未验证。
+- Responses → Chat 的函数声明必须显式指定 `strict:true` 或 `strict:false`；省略或 `null` 表示自动严格模式，Chat 不能等价表达。OpenAI Python SDK 3.60.0 实测可读取转换的 Responses 流并完成第二轮回放（模拟模型上游），回传 SDK 对象时须用 `to_dict(exclude_none=True)` 去掉空的 SDK 辅助字段。反方向已用模拟 Agent 验证，真实 OpenAI Responses 上游尚未验证。
 
 ## 实验：Gemini GenerateContent ↔ Chat（无状态）
 

@@ -115,6 +115,8 @@ def test_parallel_history_with_distinct_item_and_call_ids_and_reversed_results()
     ("responses", "chat", {"conversation": {"id": "conv_private"}}, "conversation"),
     ("responses", "chat", {"reasoning": {"effort": "low"}}, "unsupported fields"),
     ("responses", "chat", {"tools": [{"type": "web_search"}]}, "ordinary function tools"),
+    ("responses", "chat", {"tools": [{"type": "function", "name": "lookup"}]}, "automatic strict"),
+    ("responses", "chat", {"tools": [{"type": "function", "name": "lookup", "strict": None}]}, "automatic strict"),
     ("responses", "chat", {"input": [{"type": "item_reference", "id": "msg_private"}]}, "inline text"),
     ("responses", "chat", {"input": [msg("user", [{"type": "input_image"}])]}, "only text"),
     ("chat", "responses", {"n": 2}, "only one completion"),

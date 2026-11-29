@@ -14,7 +14,8 @@ from app.services.agent_transport import AgentResponse, AgentStream
 from conftest import TestMemoryRedis as MemoryRedisStub
 
 
-async def setup_proxy(monkeypatch, db, direction, transport, *, via_agent=False, enabled=True):
+async def setup_proxy(monkeypatch, db, direction, transport, *, via_agent=False, enabled=True,
+                      alias="test-model", oauth_config=None):
     client_protocol, target = direction.split("->")
     provider = {"message": "anthropic", "gemini": "gemini", "interactions": "gemini"}.get(target, "openai")
     auth_header = {"openai": "Authorization", "anthropic": "x-api-key", "gemini": "x-goog-api-key"}
@@ -24,15 +25,16 @@ async def setup_proxy(monkeypatch, db, direction, transport, *, via_agent=False,
         auth_header_name=auth_header[provider],
         auth_header_prefix="Bearer" if provider == "openai" else "",
         access_mode="via_agent" if via_agent else "direct", agent_node="test-edge" if via_agent else None,
+        oauth_config=oauth_config,
     )
     db.add(endpoint)
     await db.flush()
     key = APIKey(endpoint_id=endpoint.id, key="upstream-test-key", rule_group="bridge")
-    db.add_all([key, ModelMap(endpoint_id=endpoint.id, model_alias="test-model", real_model="real-model"),
+    db.add_all([key, ModelMap(endpoint_id=endpoint.id, model_alias=alias, real_model="real-model"),
                 FactoryAccessKey(key="fk-authorized", rule_groups_json='["bridge"]'),
                 FactoryAccessKey(key="fk-default-only", rule_groups_json='["default"]')])
     await db.flush()
-    rule = RoutingRule(group_name="bridge", model_pattern="^test-model$", target_key_ids_json=json.dumps({
+    rule = RoutingRule(group_name="bridge", model_pattern=f"^{alias}$", target_key_ids_json=json.dumps({
         "target_key_ids": [key.id], "strategy": "sequential",
         "exposure_formats": {
             "message": ["message", "claude_code"], "responses": ["response"],

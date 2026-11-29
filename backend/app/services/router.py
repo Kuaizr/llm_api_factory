@@ -145,6 +145,10 @@ class ModelRouter:
         )
         if target_key_ids:
             stmt = stmt.where(APIKey.id.in_(target_key_ids))
+        if adapter_target:
+            # Adapted routing uses only the explicitly selected static key.
+            # Endpoint OAuth may independently replace that credential.
+            stmt = stmt.where(Endpoint.oauth_config.is_(None))
 
         result = await session.execute(stmt)
         rows = result.all()

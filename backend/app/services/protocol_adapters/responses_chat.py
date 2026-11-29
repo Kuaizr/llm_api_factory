@@ -235,6 +235,8 @@ def _tools(value: Any, from_chat: bool) -> list[dict]:
             output["parameters"] = deepcopy(_object(data["parameters"], f"{field}.parameters"))
         if data.get("strict") is not None:
             output["strict"] = _expect(data["strict"], bool, f"{field}.strict")
+        elif not from_chat:
+            _fail(f"{field}.strict", "Responses automatic strict mode has no Chat equivalent; set strict explicitly")
         if from_chat:
             # Responses may enable strict mode automatically; Chat does not.
             output.setdefault("strict", False)
