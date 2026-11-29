@@ -573,7 +573,9 @@ class _ChatToResponses:
         if finish is not None:
             if finish not in ("stop", "tool_calls", "length"):
                 _bad("Unsupported Chat finish reason.")
-            if (finish == "tool_calls" and not self.tools) or (finish == "stop" and self.tools):
+            # Named tool choice can produce a native `stop`; finish() still
+            # validates the complete argument object before publishing success.
+            if finish == "tool_calls" and not self.tools:
                 _bad("Chat finish reason disagrees with the tool data.")
             if self.next_tool != len(self.tools):
                 _bad("Chat tool IDs, names, or indices are incomplete.")

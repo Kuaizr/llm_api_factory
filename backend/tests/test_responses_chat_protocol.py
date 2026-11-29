@@ -159,8 +159,9 @@ def test_chat_full_history_is_validated(history, err):
         convert_request({"messages": history}, "chat", "responses", "m")
 
 
-def test_buffered_tool_roundtrip_preserves_correlation_ids_and_usage():
-    source = chat_payload({**msg("assistant", "checking"), "tool_calls": [chat_call(), chat_call("call_y")]}, "tool_calls")
+@pytest.mark.parametrize("finish", ["tool_calls", "stop"])
+def test_buffered_tool_roundtrip_preserves_correlation_ids_and_usage(finish):
+    source = chat_payload({**msg("assistant", "checking"), "tool_calls": [chat_call(), chat_call("call_y")]}, finish)
     result = convert_response(source, "chat", "responses", "alias")
     assert result["id"] == source["id"]
     assert result["model"] == "alias"

@@ -135,13 +135,14 @@ def _tool(index: int, args: str, *, id: str | None = None, name: str | None = No
     return {"index": index, "type": "function", "id": id, "function": {"name": name, "arguments": args}}
 
 
+@pytest.mark.parametrize("finish", ["tool_calls", "stop"])
 @pytest.mark.asyncio
-async def test_parallel_chat_tools_roundtrip_preserves_call_ids_and_separate_item_ids() -> None:
+async def test_parallel_chat_tools_roundtrip_preserves_call_ids_and_separate_item_ids(finish) -> None:
     raw = [
         _chat({"tool_calls": [_tool(1, '{"y":', id="call_b", name="beta")]}),
         _chat({"tool_calls": [_tool(0, '{"x":', id="call_a", name="alpha")]}),
         _chat({"tool_calls": [_tool(1, "2}"), _tool(0, "1}")]}),
-        _chat({}, "tool_calls"), _chat_usage(), _DONE,
+        _chat({}, finish), _chat_usage(), _DONE,
     ]
     native = await _translate(raw, "chat")
     events = [_chunk(frame) for frame in native]

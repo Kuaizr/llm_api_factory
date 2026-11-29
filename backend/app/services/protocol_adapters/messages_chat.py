@@ -414,8 +414,12 @@ def convert_response(payload: dict, source: str, target: str, model: str) -> dic
         significant = {k: v for k, v in message.items() if v is not None and (k != "annotations" or v != [])}
         _object(significant, field, "role", "content", "tool_calls")
         content = _chat_assistant(message, field)
-        if finish == "tool_use" and not any(block["type"] == "tool_use" for block in content):
+        has_calls = any(block["type"] == "tool_use" for block in content)
+        if finish == "tool_use" and not has_calls:
             _fail(f"{field}.tool_calls", "tool finish reason requires a tool call")
+        if finish == "end_turn" and has_calls:
+            # Complete named Chat tool calls may end with native `stop`.
+            finish = "tool_use"
         return {
             "id": response_id, "type": "message", "role": "assistant", "model": model,
             "content": content, "stop_reason": finish,

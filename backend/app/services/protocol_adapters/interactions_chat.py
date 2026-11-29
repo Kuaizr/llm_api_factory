@@ -92,7 +92,9 @@ def finish_to_chat(status: Any, has_calls: bool) -> str:
 def finish_to_interactions(reason: Any, has_calls: bool) -> str:
     if reason == "stop" and not has_calls:
         return "completed"
-    if reason == "tool_calls" and has_calls:
+    # A forced named function can end with Chat's `stop`; complete calls
+    # still require a result before an Interaction can continue.
+    if reason in ("tool_calls", "stop") and has_calls:
         return "requires_action"
     _fail("finish_reason", "unsupported Chat completion reason or inconsistent function-call output")
 

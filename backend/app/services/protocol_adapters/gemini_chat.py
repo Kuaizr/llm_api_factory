@@ -609,8 +609,9 @@ def _response_to_gemini(payload: dict, model: str) -> dict:
                 _fail(f"{path}.id", "duplicate tool call ID")
             seen.add(call_id)
             calls.append({"functionCall": {"name": name, "args": args, "id": native}})
-    if bool(calls) != (reason == "tool_calls"):
-        _fail("choices[0].finish_reason", "function call output requires a tool_calls finish")
+    # Named tool choice can return `stop` alongside complete function calls.
+    if (reason == "tool_calls" and not calls) or (reason == "length" and calls):
+        _fail("choices[0].finish_reason", "completion reason disagrees with function call output")
     output = {
         "responseId": _string(payload.get("id"), "id", nonempty=True),
         "modelVersion": model,

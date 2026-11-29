@@ -222,8 +222,8 @@ def test_rejects_unsupported_requests(source, payload, error):
 
 @pytest.mark.parametrize("source,payload,error", [
     ("chat", chat_response(finish="content_filter"), "completion"),
-    ("chat", chat_response(finish="tool_calls"), "requires a tool_calls"),
-    ("chat", chat_response(chat_message("assistant", None, tool_calls=[chat_call()]), finish="length"), "requires a tool_calls"),
+    ("chat", chat_response(finish="tool_calls"), "completion reason disagrees"),
+    ("chat", chat_response(chat_message("assistant", None, tool_calls=[chat_call()]), finish="length"), "completion reason disagrees"),
     ("chat", chat_response(chat_message("assistant", None, tool_calls=[chat_call(synthetic_call_id("other", 0))]), finish="tool_calls"), "new tool call ID"),
     ("chat", chat_response(usage={"prompt_tokens": 5, "completion_tokens": 1, "total_tokens": 6, "completion_tokens_details": {"reasoning_tokens": 9}}), "reasoning_tokens"),
     ("gemini", gemini_response(gemini_call(synthetic_call_id("other", 0))), "reserved synthetic"),

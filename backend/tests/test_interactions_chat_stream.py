@@ -145,13 +145,14 @@ async def test_chat_text_streams_before_finish_and_drain_for_native_clients() ->
                               "total_cached_tokens": 2, "total_thought_tokens": 1}
 
 
+@pytest.mark.parametrize("finish", ["tool_calls", "stop"])
 @pytest.mark.asyncio
-async def test_chat_parallel_call_argument_fragments_roundtrip_native_ids() -> None:
+async def test_chat_parallel_call_argument_fragments_roundtrip_native_ids(finish) -> None:
     raw = [
         _chat({"tool_calls": [_tool(1, '{"y":', id="call_b", name="second")]}),
         _chat({"tool_calls": [_tool(0, '{"x":', id="call_a", name="first")]}),
         _chat({"tool_calls": [_tool(1, "2}"), _tool(0, "1}")]}),
-        _chat({}, "tool_calls"), _DONE,
+        _chat({}, finish), _DONE,
     ]
     native = await _translate(raw, "chat")
     decoded = [_payload(frame) for frame in native]

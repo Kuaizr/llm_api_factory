@@ -318,7 +318,9 @@ class _ChatToGemini:
         if finish is not None:
             if finish not in ("stop", "length", "tool_calls"):
                 _invalid("Unsupported Chat finish reason.")
-            if bool(self.calls) != (finish == "tool_calls"):
+            # `stop` can complete a named function; finish() checks all
+            # indices, IDs and argument objects before emitting Gemini STOP.
+            if (finish == "tool_calls" and not self.calls) or (finish == "length" and self.calls):
                 _invalid("Chat finish reason disagrees with blocking tool calls.")
             self.finish_reason = "MAX_TOKENS" if finish == "length" else "STOP"
         return output

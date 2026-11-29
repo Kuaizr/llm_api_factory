@@ -235,6 +235,8 @@ class _ChatToMessage:
                 raise _StreamError("Unsupported Chat finish reason.")
             if self.stop == "tool_use" and not self.tools:
                 raise _StreamError("Chat reported tool calls without any tool data.")
+            if self.stop == "end_turn" and self.tools:
+                self.stop = "tool_use"
             if sorted(self.tools) != list(range(len(self.tools))):
                 raise _StreamError("Chat tool call indices are incomplete.")
             for index in range(len(self.tools)):

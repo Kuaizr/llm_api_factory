@@ -121,9 +121,10 @@ def test_simple_tool_choice(chat, native):
     assert convert_request(outbound, "interactions", "chat", "m")["tool_choice"] == chat
 
 
-def test_buffered_tool_response_roundtrip_preserves_ids_time_and_usage():
+@pytest.mark.parametrize("finish", ["tool_calls", "stop"])
+def test_buffered_tool_response_roundtrip_preserves_ids_time_and_usage(finish):
     usage = {"prompt_tokens": 7, "completion_tokens": 5, "total_tokens": 12, "prompt_tokens_details": {"cached_tokens": 3}, "completion_tokens_details": {"reasoning_tokens": 1}}
-    src = chat_response(message("assistant", "Checking", tool_calls=[chat_call("one"), chat_call("two")]), finish="tool_calls", usage=usage)
+    src = chat_response(message("assistant", "Checking", tool_calls=[chat_call("one"), chat_call("two")]), finish=finish, usage=usage)
     interaction = convert_response(src, "chat", "interactions", "native-model")
     assert interaction == {
         "id": "root", "model": "native-model", "created": ISO_STAMP, "updated": ISO_STAMP, "status": "requires_action",

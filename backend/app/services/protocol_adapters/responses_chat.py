@@ -401,7 +401,9 @@ def _chat_response(payload: dict, model: str, response_id: str) -> dict:
             call_ids.add(call["call_id"])
             calls.append(call)
     reserved.update(call_ids)
-    if (finish == "tool_calls" and not calls) or (finish == "stop" and calls):
+    # Official Chat can finish with `stop` for a named tool choice. The
+    # validated function calls, not the reason alias, drive Responses output.
+    if finish == "tool_calls" and not calls:
         _fail("choices[0].finish_reason", "does not match function call output")
     status = "incomplete" if finish == "length" else "completed"
     output = []
