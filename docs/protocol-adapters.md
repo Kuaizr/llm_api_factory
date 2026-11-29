@@ -58,4 +58,11 @@
 - 两个方向流式都必须有有效协议终止及干净 EOF，随后才发布成功；会合并 Gemini 晚到的用量。Gemini → Messages 缺少原生总用量时会报错，不填造最终计数。截断文本保留 token 上限语义，截断的工具参数、Gemini 思考签名、部分参数、后台工具、媒体及其它无法表达的特性明确拒绝。
 - Google Gen AI 3.6.1 和 Anthropic 2.14.0 的 Python SDK 都通过两轮工具回放，覆盖 Gemini 同名无 ID 并行调用及反序回传结果；模拟 Agent 覆盖错误 MIME、流终点损坏和终点之后断流。未连接真实商业上游。
 
+## 实验：OpenAI Responses ↔ Gemini GenerateContent（无状态）
+
+- 在独立规则设置 `"responses->gemini"`（暴露 `response`、目标 `gemini`）或 `"gemini->responses"`（暴露 `gemini`、目标 `openai`）。只转换 Responses 与 Gemini 生成请求，直接复用共享的文本／工具类型，不经 Chat。Responses 上游使用 `store:false`。
+- 支持 JSON、SSE、完整历史重放、普通并行工具及文本 token 截断。Responses `call_id` 与 `fc_` 输出项 ID 分开；回放 Gemini 无 ID 调用时会移除生成的关联 ID。Responses 交错的工具增量按原输出顺序组装为 Gemini 完整参数对象。两个方向都要求有效终态、原生总用量和干净 EOF 才发布流式成功；Responses 流用原生 `response.completed` / `response.incomplete`，不接受混入 Chat 的 `[DONE]`。
+- Gemini 非空 `stopSequences`、Responses 自动或严格工具校验（该方向需 `strict:false`）、服务端状态、思考签名、宿主工具和不可表示的限制明确拒绝。温度暂用已验证的 `0–1` 公共范围，不调整客户端给出的值。
+- Google Gen AI 3.6.1 与 OpenAI 3.60.0 的 Python SDK 两轮工具回放通过，覆盖并行、逆序结果和 ID 还原；模拟 Agent 验证截断、错误 MIME 和终态后断流。未连接真实商业上游。
+
 设计参考：[Magpie 的请求和事件中间层（MIT）](https://github.com/yetone/magpie/blob/c295cd4809ec27a44429383c5810875edbb19b6d/internal/gateway/ir.go)。

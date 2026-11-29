@@ -2,7 +2,10 @@
 
 import logging
 import re
+from collections.abc import Callable
 from contextlib import aclosing
+from dataclasses import dataclass
+from types import ModuleType
 from urllib.parse import urlsplit
 
 from anyio import CancelScope
@@ -15,7 +18,7 @@ from app.api.v1.route_modules.proxy_stream_state import AdapterStreamState
 from app.services.protocol_adapters import (
     gemini_chat, gemini_stream, interactions_chat, interactions_stream, messages_chat,
     messages_gemini, messages_gemini_stream, messages_responses, messages_responses_stream,
-    responses_chat,
+    responses_chat, responses_gemini, responses_gemini_stream,
 )
 from app.services.protocol_adapters.messages_chat import UnsupportedProtocolFeature
 from app.services.protocol_adapters.responses_stream import translate_stream as translate_responses_stream
@@ -99,31 +102,43 @@ def translated_error(
     return JSONResponse(body, status_code=status, headers=headers, background=background)
 
 
+@dataclass(frozen=True)
+class _Adapter:
+    payload: ModuleType
+    stream: Callable
+    strict_stream_mime: bool = True
+    native_usage_sources: frozenset[str] = frozenset()
+
+
 # A new rule direction needs an explicit codec pair; there is no default codec.
-_MESSAGES_GEMINI = frozenset({"message", "gemini"})
-_MESSAGES_RESPONSES = frozenset({"message", "responses"})
 _ADAPTERS = {
-    frozenset({"chat", "message"}): (messages_chat, translate_messages_stream),
-    frozenset({"chat", "responses"}): (responses_chat, translate_responses_stream),
-    frozenset({"chat", "gemini"}): (gemini_chat, gemini_stream.translate_stream),
-    frozenset({"chat", "interactions"}): (interactions_chat, interactions_stream.translate_stream),
-    _MESSAGES_GEMINI: (messages_gemini, messages_gemini_stream.translate_stream),
-    _MESSAGES_RESPONSES: (messages_responses, messages_responses_stream.translate_stream),
+    frozenset({"chat", "message"}): _Adapter(messages_chat, translate_messages_stream, strict_stream_mime=False),
+    frozenset({"chat", "responses"}): _Adapter(responses_chat, translate_responses_stream, strict_stream_mime=False),
+    frozenset({"chat", "gemini"}): _Adapter(
+        gemini_chat, gemini_stream.translate_stream, native_usage_sources=frozenset({"gemini"}),
+    ),
+    frozenset({"chat", "interactions"}): _Adapter(
+        interactions_chat, interactions_stream.translate_stream, native_usage_sources=frozenset({"interactions"}),
+    ),
+    frozenset({"message", "gemini"}): _Adapter(
+        messages_gemini, messages_gemini_stream.translate_stream, native_usage_sources=frozenset({"message", "gemini"}),
+    ),
+    frozenset({"message", "responses"}): _Adapter(
+        messages_responses, messages_responses_stream.translate_stream, native_usage_sources=frozenset({"message", "responses"}),
+    ),
+    frozenset({"responses", "gemini"}): _Adapter(
+        responses_gemini, responses_gemini_stream.translate_stream, native_usage_sources=frozenset({"responses", "gemini"}),
+    ),
 }
-_STRICT_STREAM_MIME = frozenset({
-    frozenset({"chat", "gemini"}),
-    frozenset({"chat", "interactions"}),
-    _MESSAGES_RESPONSES,
-    _MESSAGES_GEMINI,
-})
 
 
-def payload_adapter(source: str, target: str):
-    return _ADAPTERS[frozenset({source, target})][0]
+def payload_adapter(source: str, target: str) -> ModuleType:
+    return _ADAPTERS[frozenset({source, target})].payload
 
 
 def adapter_stream_content_type_mismatch(request: Request, target: str | None, headers) -> bool:
-    if frozenset({client_protocol(request), target}) not in _STRICT_STREAM_MIME:
+    adapter = _ADAPTERS.get(frozenset({client_protocol(request), target}))
+    if adapter is None or not adapter.strict_stream_mime:
         return False
     mime = next((value for key, value in headers.items() if key.lower() == "content-type"), "")
     return mime.partition(";")[0].strip().lower() != "text/event-stream"
@@ -157,16 +172,13 @@ def translate_proxy_response(
         # Both execution modes supply async generators which release their
         # upstream response in finally. Close them even when translation stops early.
         original = response.body_iterator
-        pair = frozenset({source, target})
-        translate_stream = _ADAPTERS[pair][1]
+        adapter = _ADAPTERS[frozenset({source, target})]
         stream_options = {"request_echo": responses_request} if target == "responses" else {}
-        if stream_state is not None and (
-            source in {"gemini", "interactions"} or pair in {_MESSAGES_RESPONSES, _MESSAGES_GEMINI}
-        ):
+        if stream_state is not None and source in adapter.native_usage_sources:
             stream_options["on_native_usage"] = stream_state.record_native_usage
 
         async def stream():
-            translated = translate_stream(
+            translated = adapter.stream(
                 original, source, target, model,
                 on_terminal=stream_state.record_terminal if stream_state else None,
                 include_chat_usage=include_chat_usage,

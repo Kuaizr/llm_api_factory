@@ -8,7 +8,9 @@
 - Stream：独立的开始、文本段、工具开始／参数增量／完成、用量、终态或错误。保持真正的增量输出；只在目标协议要求原子参数对象时缓冲，显式限额。不存在可以兼容“所有”方向的 finish reason；需要逐目标声明能力。
 - 迁移：用既有 Chat 配对的真实 SDK 和 wire fixture 保护输出，再实现 Messages↔Responses、Messages↔GenerateContent、Responses↔GenerateContent，最后增加与 Interactions 的配对。每一对默认关闭，至少覆盖请求／JSON／SSE、同名并行工具、截断与 late usage、无权限和原生回归。
 
-`Messages ↔ Responses` 与 `Messages ↔ GenerateContent` 已采用这些中间类型。下一对 `Responses ↔ GenerateContent` 复用 Gemini JSON 和 SSE 的读写层；Gemini ID 缺失、只能原子提交工具参数和必须读到干净 EOF 的行为仍由 Gemini 适配层处理。Responses 没有等价的停止序列请求选项，不能因为 Messages 能支持就放宽此方向的转换。
+`Messages ↔ Responses`、`Messages ↔ GenerateContent` 和 `Responses ↔ GenerateContent` 已采用这些中间类型。Gemini ID 缺失、只能原子提交工具参数和必须读到干净 EOF 的行为仍由 Gemini 适配层处理；Responses 交错块的合并不能改变原输出顺序。Responses 没有等价的停止序列请求选项，不能因为 Messages 支持就放宽这对转换。
+
+剩余三对都涉及 Interactions：`Messages ↔ Interactions`、`Responses ↔ Interactions`、`GenerateContent ↔ Interactions`。先提取 Interactions 原生的有序 `steps`／`step.*` 读写边界，再逐对开启路由。保留普通函数 `requires_action` 和正文 `completed` 的差别；截断只有在源与目标均提供可判定的 token 原因时才转换。服务端续接仍与这些无状态配对隔离。
 
 ## 跨请求续接（独立于无状态适配）
 
