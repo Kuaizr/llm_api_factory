@@ -86,10 +86,15 @@ async def translate_stream(
     writer = _OrderedResponsesWriter(model, request_echo) if from_interactions else InteractionsWriter(model)
     incoming = frames(aiter(chunks), require_clean_eof=True)
     terminal: End | None = None
+    saw_done = False
     emitted = 0
     try:
         async for kind, data in incoming:
             if terminal is not None:
+                # Official Interactions may end with one unnamed transport sentinel.
+                if from_interactions and not saw_done and kind in ("", "message") and data == "[DONE]":
+                    saw_done = True
+                    continue
                 _fail("The upstream stream sent data after its terminal event.")
             if kind in ("error", "response.failed", "response.cancelled"):
                 _fail("The upstream stream reported an error.")

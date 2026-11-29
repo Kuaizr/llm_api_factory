@@ -38,9 +38,14 @@ async def translate_stream(
     writer = InteractionsWriter(model) if from_gemini else _OrderedGeminiWriter(model)
     incoming = frames(aiter(chunks), require_clean_eof=True)
     terminal: End | None = None
+    saw_done = False
     try:
         async for kind, data in incoming:
             if terminal is not None:
+                # Official Interactions may end with one unnamed transport sentinel.
+                if not from_gemini and not saw_done and kind in ("", "message") and data == "[DONE]":
+                    saw_done = True
+                    continue
                 _fail("The Interaction sent data after its terminal event.")
             if kind == "error":
                 _fail("The upstream stream reported an error.")

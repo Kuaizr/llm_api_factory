@@ -172,7 +172,7 @@ async def test_gemini_native_and_idless_same_name_calls_preserve_stable_correlat
     ("interactions", [_istart(), _iend(usage={**_I_USAGE, "total_tokens": 33})]),
     ("interactions", [_istart(), _iend("requires_action", usage=_I_USAGE)]),
     ("interactions", [_istart(), _iend(usage=_I_USAGE), _i("error", error={"message": "confidential"})]),
-    ("interactions", [_istart(), _iend(usage=_I_USAGE), b"data: [DONE]\n\n"]),
+    ("interactions", [_istart(), _iend(usage=_I_USAGE), b"data: [DONE]\n\ndata: [DONE]\n\n"]),
     ("interactions", [_istart(), _i("step.start", index=0, step=_itool("call-unclosed")), _iend("requires_action", usage=_I_USAGE)]),
     ("interactions", [_istart(), _i("step.start", index=0, step=_itool(SYNTHETIC_CALL_ID_PREFIX + "spoof"))]),
 ])

@@ -149,7 +149,7 @@ async def test_messages_incremental_tool_arguments_and_native_interactions_snaps
     ("interactions", [_istart(), _iend("incomplete", usage=_I_USAGE)]),
     ("interactions", [_istart(), _iend("requires_action", usage=_I_USAGE)]),
     ("interactions", [_istart(agent="confidential"), _iend(usage=_I_USAGE)]),
-    ("interactions", [_istart(), _iend(usage=_I_USAGE), b"data: [DONE]\n\n"]),
+    ("interactions", [_istart(), _iend(usage=_I_USAGE), b"data: [DONE]\n\ndata: [DONE]\n\n"]),
     ("interactions", [_istart(), _iend(usage={**_I_USAGE, "total_tokens": 22})]),
     ("interactions", [_istart(), _i("step.start", index=0, step={"type": "thought", "content": "confidential"})]),
     ("interactions", [_istart(), _i("step.start", index=0, step={"type": "model_output", "content": []}), _iend(usage=_I_USAGE)]),
