@@ -64,6 +64,7 @@ class Settings(BaseSettings):
     protocol_adapter_rules: dict[PositiveInt, ProtocolAdapterRuleBinding] = Field(default_factory=dict)
     cors_allow_origins: str = "http://localhost:5173"
     http_timeout_seconds: float = 60.0
+    proxy_rule_group_selection_mode: Literal["strict", "legacy"] = "strict"
     circuit_breaker_failures: int = 3
     circuit_breaker_ttl_seconds: int = 3600
     memory_redis_max_keys: int = 4096

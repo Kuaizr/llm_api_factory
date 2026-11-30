@@ -33,6 +33,7 @@ from app.api.v1.route_modules.proxy_trace import (
     resolve_trace_id,
 )
 from app.api.v1.route_proxy_helpers import _looks_like_codex_request
+from app.core.config import get_settings
 from app.core.http_client import get_http_client
 from app.core.redis import get_redis
 from app.core.route_exposure import (
@@ -72,9 +73,16 @@ async def _proxy_openai_request(
         model_alias_override=model_alias_override,
         model_payload_keys=model_payload_keys,
     )
-    requested_rule_group = extract_requested_rule_group(request, payload)
+    legacy_group_selection = get_settings().proxy_rule_group_selection_mode == "legacy"
+    requested_rule_group = extract_requested_rule_group(
+        request, payload, legacy=legacy_group_selection
+    )
     rule_group = await _resolve_rule_group_from_token(
-        session, request, requested_rule_group
+        session, request, requested_rule_group, legacy=legacy_group_selection
+    )
+    # Only Factory key auth populates this list in the proxy group resolver.
+    allow_default_rule_fallback = legacy_group_selection and "default" in getattr(
+        request.state, "route_allowed_rule_groups", []
     )
     if strip_rule_group_from_payload:
         payload.pop("rule_group", None)
@@ -98,7 +106,7 @@ async def _proxy_openai_request(
         provider_filters=provider_filter,
         provider_filter_fallback_to_any=provider_filter_fallback_to_any,
         allow_unmapped_fallback=True,
-        allow_default_rule_fallback=False,
+        allow_default_rule_fallback=allow_default_rule_fallback,
         exposure_format=requested_exposure_format,
         adapter_source_protocol=adapter_source,
     )

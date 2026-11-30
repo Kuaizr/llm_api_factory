@@ -46,7 +46,18 @@ def resolve_model_alias(
 def extract_requested_rule_group(
     request: Request,
     payload: dict[str, object],
+    *,
+    legacy: bool = False,
 ) -> str | None:
+    if legacy:
+        # Match old proxy precedence, including type/emptiness checks before trimming.
+        group = payload.get("rule_group")
+        if group is None:
+            group = payload.get("rules")
+        if not isinstance(group, str) or not group:
+            group = request.headers.get("X-Rule-Group")
+        return (group or "default").strip() or "default"
+
     headers = request.headers.getlist("X-Rule-Group")
     if headers:
         if len(headers) != 1 or not headers[0].strip():

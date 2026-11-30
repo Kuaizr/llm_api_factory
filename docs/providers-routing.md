@@ -57,7 +57,17 @@ Factory key 绑定它允许访问的规则组。路由时有三个概念：
 - `allowed_groups`：Factory Key 允许访问的组。
 - `effective_group`：鉴权后实际用于查找代理规则的组。
 
-未指定时，选择 Key 允许的 `default`，否则选择 Key 绑定的第一组。显式指定但 Key 无权访问、或指定组没有可用路由时，返回 `404 No available API keys`，不会改用另一组。组内的主备候选仍可按路由规则回退。旧客户端可暂时保留 body 字段；如同时使用请求头，实际选组以请求头为准。
+默认模式（`LLM_PROXY_RULE_GROUP_SELECTION_MODE=strict`）下，未指定时选择 Key 允许的 `default`，否则选择 Key 绑定的第一组。显式指定但 Key 无权访问、或指定组没有可用路由时，返回 `404 No available API keys`，不会改用另一组。组内的主备候选仍可按路由规则回退。旧客户端可暂时保留 body 字段；如同时使用请求头，实际选组以请求头为准，空白或重复的 `X-Rule-Group` 会返回 `400`。
+
+### 旧版选组兼容模式
+
+从旧版升级、需要暂时保留既有代理路由时，在后端启动环境设置 `LLM_PROXY_RULE_GROUP_SELECTION_MODE=legacy` 并重启。此设置只改变代理请求的选组，不改变鉴权、路由解释或协议适配器配置：
+
+- 优先读取 body `rule_group`；仅当它缺失或为 `null` 时才读取 `rules`。若取到的值不是字符串或为 `""`，改用 `X-Rule-Group`（重复时取第一条）。取到的值去掉首尾空白，缺失或清理后为空则按 `default` 处理。因此，只有空白字符的 body 值会覆盖请求头并选 `default`。
+- Factory Key 无权访问所请求的组时，改用该 Key 绑定的第一组。若选中的非 `default` 组支持该 API 入口，但没有匹配模型的规则，且该 Factory Key 也允许 `default`，则查找 `default` 组。若已匹配的规则没有可用候选、上游请求失败、或选中组不支持该入口，不会因此改查 `default`。使用管理员会话凭证时，不启用跨组的 `default` 回退。
+- 请求日志的 `requested_rule_group` 沿用旧版记录方式：缺失、选中值为空或显式指定小写 `default` 时都可能记录为 `default`，不能据此判断调用方是否显式选组；`rule_group` 记录实际路由组。严格模式下，未指定组记录为 `null`。
+
+迁移完成后，把需要选组的客户端改为只发送一个非空的 `X-Rule-Group`，检查 Key 授权以及该组是否有可用路由，然后移除此设置（或设为 `strict`）并重启。
 
 ## 顺序主备策略
 

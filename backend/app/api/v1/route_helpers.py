@@ -216,6 +216,8 @@ async def _resolve_rule_group_from_token(
     session: AsyncSession,
     request: Request,
     requested_group: str | None,
+    *,
+    legacy: bool = False,
 ) -> str:
     """Resolve an explicitly selected group, or choose an authorized default."""
     settings = get_settings()
@@ -230,6 +232,8 @@ async def _resolve_rule_group_from_token(
 
     selected = allowed_group_map.get(requested_group.lower())
     if selected is None:
+        if legacy:
+            return allowed_groups[0]
         # Match the response for a group with no eligible routes; do not reveal group existence.
         raise HTTPException(status_code=404, detail="No available API keys")
     return selected
