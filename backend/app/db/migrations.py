@@ -301,6 +301,14 @@ SCHEMA_MIGRATIONS: tuple[SchemaMigration, ...] = (
             """,
         ),
     ),
+    # Old PostgreSQL writers omit rule_identity. Use a separate migration so
+    # databases that already recorded the identity migration receive the default.
+    SchemaMigration(
+        migration_id="20261130_routing_rule_identity_pg_default",
+        pg_only=(
+            "ALTER TABLE routing_rules ALTER COLUMN rule_identity SET DEFAULT gen_random_uuid()::text",
+        ),
+    ),
 )
 
 

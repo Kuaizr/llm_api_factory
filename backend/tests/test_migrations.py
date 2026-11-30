@@ -1,8 +1,13 @@
+import os
+from uuid import UUID, uuid4
+
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.db import migrations
+from app.db.models import RoutingRule
 from app.services.access_keys import access_key_preview, hash_access_key, is_hashed_access_key
 
 
@@ -93,12 +98,112 @@ def test_historical_sqlite_migrations_do_not_run_on_postgresql() -> None:
             "ALTER TABLE request_logs ADD COLUMN cached_tokens INTEGER",
             "ALTER TABLE request_logs ADD COLUMN is_cache_hit BOOLEAN DEFAULT FALSE",
         ),
+        "20261130_routing_rule_identity_pg_default": (
+            "ALTER TABLE routing_rules ALTER COLUMN rule_identity SET DEFAULT gen_random_uuid()::text",
+        ),
     }
     assert "gen_random_uuid()::text" in identity_sql
     assert "ALTER COLUMN rule_identity SET NOT NULL" in identity_sql
     assert "CREATE UNIQUE INDEX" in identity_sql
     assert "CREATE TRIGGER routing_rules_identity_immutable" in identity_sql
     assert "randomblob" not in identity_sql
+
+
+@pytest.fixture
+def postgres_migration_url() -> str:
+    url = os.getenv("TEST_POSTGRES_DATABASE_URL")
+    if not url:
+        pytest.skip("set TEST_POSTGRES_DATABASE_URL to a disposable postgresql+asyncpg database")
+    return url
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("starting_schema", ["fresh", "master", "identity_already_applied"])
+async def test_postgres_rule_identity_default_accepts_legacy_inserts(
+    postgres_migration_url: str,
+    starting_schema: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    schema = f"migration_test_{uuid4().hex}"
+    admin_engine = create_async_engine(postgres_migration_url)
+    engine = create_async_engine(
+        postgres_migration_url, connect_args={"server_settings": {"search_path": schema}}
+    )
+    identity_select = text("SELECT rule_identity FROM routing_rules ORDER BY id")
+    # The old ORM supplies these fields but doesn't include rule_identity.
+    legacy_insert_sql = """
+        INSERT INTO routing_rules (model_pattern, group_name, priority, is_active,
+                                   dump_enabled, target_key_ids_json)
+        VALUES ('.*', :group_name, 10, true, false, '[]')
+    """
+    legacy_insert_returning = text(legacy_insert_sql + "RETURNING rule_identity")
+    try:
+        async with admin_engine.begin() as conn:
+            await conn.execute(text(f"CREATE SCHEMA {schema}"))
+        async with engine.begin() as conn:
+            if starting_schema != "fresh":
+                await conn.execute(text("""
+                    CREATE TABLE routing_rules (
+                        id SERIAL PRIMARY KEY,
+                        model_pattern VARCHAR(128) NOT NULL,
+                        group_name VARCHAR(64) NOT NULL,
+                        priority INTEGER NOT NULL,
+                        is_active BOOLEAN NOT NULL,
+                        dump_enabled BOOLEAN NOT NULL,
+                        dump_path VARCHAR(1024),
+                        target_key_ids_json TEXT NOT NULL,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+                    )
+                    """))
+                await conn.execute(text(legacy_insert_sql), {"group_name": "existing"})
+            # App startup creates missing tables before applying numbered migrations.
+            await conn.run_sync(RoutingRule.metadata.create_all)
+
+        original_identities = []
+        if starting_schema == "identity_already_applied":
+            with monkeypatch.context() as previous_release:
+                previous_release.setattr(
+                    migrations,
+                    "SCHEMA_MIGRATIONS",
+                    tuple(m for m in migrations.SCHEMA_MIGRATIONS
+                          if m.migration_id <= "20261129_routing_rule_identity"),
+                )
+                await migrations.apply_schema_updates(engine)
+            async with engine.begin() as conn:
+                original_identities = (await conn.execute(identity_select)).scalars().all()
+                assert len(original_identities) == 1
+                with pytest.raises(IntegrityError, match="violates not-null constraint"):
+                    async with conn.begin_nested():
+                        await conn.execute(legacy_insert_returning, {"group_name": "before-fix"})
+
+        await migrations.apply_schema_updates(engine)
+        await migrations.apply_schema_updates(engine)
+        async with engine.begin() as conn:
+            existing = (await conn.execute(identity_select)).scalars().all()
+            assert len(existing) == (0 if starting_schema == "fresh" else 1)
+            if original_identities:
+                assert existing == original_identities
+            inserted = [
+                (await conn.execute(legacy_insert_returning, {"group_name": name})).scalar_one()
+                for name in ("legacy-one", "legacy-two")
+            ]
+            identities = [*existing, *inserted]
+            assert len(set(identities)) == len(identities)
+            assert all(UUID(identity).version == 4 for identity in identities)
+            with pytest.raises(IntegrityError, match="routing rule identity is immutable"):
+                async with conn.begin_nested():
+                    await conn.execute(text("""
+                        UPDATE routing_rules SET rule_identity = DEFAULT WHERE group_name = 'legacy-one'
+                        """))
+            await conn.execute(text("UPDATE routing_rules SET priority = 20 WHERE group_name = 'legacy-one'"))
+            assert (await conn.execute(identity_select)).scalars().all() == identities
+    finally:
+        await engine.dispose()
+        try:
+            async with admin_engine.begin() as conn:
+                await conn.execute(text(f"DROP SCHEMA IF EXISTS {schema} CASCADE"))
+        finally:
+            await admin_engine.dispose()
 
 
 @pytest.mark.asyncio
